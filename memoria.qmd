@@ -1,27 +1,248 @@
 ---
-title: "memoria"
+title: "Patrones Clínicos, Fenotipado de Pacientes y Sistema de Recomendación Médica"
 author: "Matteo Karim Curcio"
-format: html
-editor: visual
+date: today
+format:
+  html:
+    embed-resources: true
+    toc: true
+    toc-depth: 3
 ---
 
-## Quarto
+## 1. Núcleo técnico y análisis incremental
 
-Quarto enables you to weave together content and executable code into a finished document. To learn more about Quarto see <https://quarto.org>.
+### 1.1 Preparación de datos, valores ausentes y escalado conceptual
 
-## Running Code
+Antes de extraer patrones probabilísticos o construir retículos de conceptos, el primer paso consiste en realizar una auditoría exploratoria sobre las tres fuentes de datos disponibles:
 
-When you click the **Render** button a document will be generated that includes both content and the output of embedded code. You can embed code like this:
+-   `clinical_episodes_wide.csv`
+-   `clinical_transactions_long.csv`
+-   `clinical_new_patients_triage.csv`
 
-```{r}
-1 + 1
-```
-
-You can add options to executable code like this
+El objetivo es comprender su estructura, verificar la coherencia entre el formato tabular y el transaccional, detectar posibles duplicidades o valores fisiológicamente anómalos y analizar el patrón de valores ausentes (`NA`), sentando así una base sólida para el posterior preprocesado y escalado conceptual.
 
 ```{r}
-#| echo: false
-2 * 2
+library(tidyverse)
+library(arules)
+library(arulesViz)
+library(fcaR)
+library(knitr)
+library(kableExtra)
+
+df_wide   <- read_csv("data/clinical_episodes_wide.csv", show_col_types = FALSE)
+df_long   <- read_csv("data/clinical_transactions_long.csv", show_col_types = FALSE)
+df_triage <- read_csv("data/clinical_new_patients_triage.csv", show_col_types = FALSE)
+
+# Tabla resumen donde se comparan los 3 datasets
+audit_summary <- tibble(
+  Dataset = c(
+    "clinical_episodes_wide.csv",
+    "clinical_transactions_long.csv",
+    "clinical_new_patients_triage.csv"
+  ),
+  Total_Filas = c(nrow(df_wide), nrow(df_long), nrow(df_triage)),
+  Pacientes_Unicos = c(
+    n_distinct(df_wide$Patient_ID),
+    n_distinct(df_long$Patient_ID),
+    n_distinct(df_triage$Case_ID)
+  ),
+  Filas_Duplicadas_Exactas = c(
+    sum(duplicated(df_wide)),
+    sum(duplicated(df_long)),
+    sum(duplicated(df_triage))
+  ),
+  Duplicados_ID_Item = c(
+    NA_integer_,
+    sum(duplicated(df_long[, c("Patient_ID", "Clinical_Item")])),
+    NA_integer_
+  )
+)
+
+audit_summary |>
+  kable(caption = "Auditoría estructural y duplicidades") |>
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"), full_width = FALSE)
+
 ```
 
-The `echo: false` option disables the printing of code (only output is displayed).
+De esta tabla se pueden extraer algunas conclusiones interesantes:
+
+-   **clinical_episodes_wide.csv**: No hay pacientos o filas repetidas.
+
+-   **clinical_transactions_long.csv**: Tiene 79.752 filas repartidas entre esos mismos 7.500 pacientes. Lo más importante es que hay **449 filas duplicadas exactas**. Esto significa que al volcar los datos del hospital, a varios pacientes se les registró dos veces exactamente el mismo síntoma o prueba.
+
+-   **clinical_new_patients_triage.csv**: Hay 15 filas para 15 personas distintas sin duplicados, todo normal.
+
+```{r}
+# valores ausentes (NA) y rangos numéricos en las 10 variables continuas
+vars_num <- c(
+  "Age_Years", "Systolic_BP_mmHg", "Heart_Rate_bpm", "SpO2_pct",
+  "Temp_C", "WBC_10e3_uL", "Troponin_I_ng_L", "Lactate_mmol_L",
+  "Creatinine_mg_dL", "Glucose_mg_dL"
+)
+
+na_ranges_df <- tibble(
+  Variable        = vars_num,
+  NA_Wide_Count   = colSums(is.na(df_wide[vars_num])),
+  NA_Wide_Pct     = sprintf("%.2f%%", colMeans(is.na(df_wide[vars_num])) * 100),
+  Min_Wide        = sapply(df_wide[vars_num], min, na.rm = TRUE),
+  Max_Wide        = sapply(df_wide[vars_num], max, na.rm = TRUE),
+  NA_Triage_Count = colSums(is.na(df_triage[vars_num])),
+  Min_Triage      = sapply(df_triage[vars_num], min, na.rm = TRUE),
+  Max_Triage      = sapply(df_triage[vars_num], max, na.rm = TRUE)
+)
+
+na_ranges_df |>
+  kable(digits = 2, caption = "Distribución de valores ausentes (NA) y rangos fisiológicos en histórico y triaje") |>
+kable_styling(bootstrap_options = c("striped", "hover", "condensed"), full_width = FALSE)
+```
+
+La tabla anterior radiografía las 10 variables numéricas tanto en el histórico (wide) como en los nuevos casos (triage), las que se extraen directamente son las siguientes:
+
+-   **Los valores numéricos son fisiológicamente válidos**: Si miras los mínimos y máximos `(Min_Wide, Max_Wide, Min_Triage, Max_Triage)`, todos los números son compatibles con pacientes reales en urgencias:
+    -   Edad entre 18 y 96 años
+    -   Tensión sistólica entre 68 mmHg - 216 mmHg.
+    -   Frecuencia cardíaca entre 44 y 161 lpm
+    -   saturación de oxígeno (SpO2_pct) entre 82% y 100%
+    -   temperatura entre 35,7 °C y 41,0 °C. Esto significa que **no hay números corruptos** en las variables continuas.
+-   **Los valores ausentes (NA) no son aleatorios: tienen significado clínico**
+    -   Las **constantes vitales básicas** (0.00% de NA): Edad, tensión, pulso, oxígeno, temperatura, leucocitos (WBC) y creatinina están registradas en los 7.500 pacientes porque se miden siempre en los hospitales.
+    -   **Analíticas especializadas** (Troponin_I con 65,13% de NA y Lactate con 76,03% de NA): Faltan en la mayoría de pacientes porque en urgencias solo se piden cuando el médico sospecha algo grave.
+-   **En Triaje llegan pacientes con analíticas todavía pendientes**: En la columna `NA_Triage_Count` vemos que entre los 15 pacientes nuevos también hay valores ausentes (7 sin troponina, 5 sin lactato, 1 sin leucocitos, 1 sin creatinina y 1 sin glucosa).
+
+#### Semántica del dato ausente (NA)
+
+Para codificar la ausencia de evidencia (NA) sin introducir sesgos en el modelo, se evaluaron distintas alternativas frente a las variables con valores ausentes (como troponina, lactato o glucosa). Rellenar los NA con la **media** se descartó porque asignaría valores de una prueba a pacientes a los que nunca se les solicitó, falseando su perfil clínico. **Eliminar las filas con NA** tampoco es viable, ya que supondría perder más de la mitad del conjunto de datos y sesgar el análisis hacia los casos más graves. Asimismo, **crear etiquetas** explícitas para los valores ausentes (como Troponina_NA) saturaría las transacciones con un ítem muy frecuente, generando reglas sin casi ningún valor.
+
+La **solución** es dejar los NA sin rellenar y asignar FALSE (o 0) en las columnas discretizadas, de modo que una prueba no realizada simplemente no añade ninguna etiqueta a la cesta del paciente. Así no se inventan valores falsos ni se satura el modelo con etiquetas NA repetitivas, y el algoritmo aprende únicamente de los resultados clínicos que sí se midieron.
+
+Por ejemplo, si se discretiza la troponina en `Troponina_Alta (>= 14)` y `Troponina_Normal (< 14)`:
+
+-   **Paciente A** (troponina = 120): `Troponina_Alta = TRUE.`
+
+-   **Paciente B** (troponina = 6): `Troponina_Alta = FALSE.`
+
+-   **Paciente C** (troponina = NA, no se midió): `Troponina_Alta = FALSE`, `Troponina_Normal = FALSE` (no activa ninguna etiqueta y tampoco se crea una columna adicional Troponina_NA, evitando confundir "prueba normal" con "prueba no realizada").
+
+```{r}
+
+trans_hosp_list <- df_long |>
+  distinct(Patient_ID, Clinical_Item) |>
+  with(split(Clinical_Item, Patient_ID))
+
+trans_hosp <- as(trans_hosp_list, "transactions")
+summary(trans_hosp)
+```
+
+```{r}
+#Gráfico de los 15 ítems clínicos más frecuentes en el volcado hospitalario
+itemFrequencyPlot(
+  trans_hosp,
+  topN = 15,
+  type = "relative",
+  col = "#3B82F6",
+  main = "Top 15 Ítems Clínicos Pre-discretizados en el Volcado Hospitalario",
+  ylab = "Soporte Relativo (Frecuencia en Episodios)"
+)
+```
+
+```{r}
+df_long |>
+  distinct(Domain, Clinical_Item) |>
+  arrange(Domain, Clinical_Item) |>
+  kable(caption = "Catálogo de dominios e ítems pre-discretizados en clinical_transactions_long.csv")
+
+# Inspección de los 15 nuevos pacientes en triaje 
+df_triage |>
+  select(Case_ID, Biological_Sex, all_of(vars_num)) |>
+  kable(digits = 2, caption = "Variables observables y analíticas de los 15 pacientes de prueba en triaje")
+```
+
+Ahora se va a comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos: `clinical_episodes_wide.csv y clinical_transactions_long.csv`.
+
+```{r}
+
+ids_wide <- unique(df_wide$Patient_ID)
+ids_long <- unique(df_long$Patient_ID)
+
+cat("Pacientes solo en wide:", length(setdiff(ids_wide, ids_long)), "\n")
+cat("Pacientes solo en long:", length(setdiff(ids_long, ids_wide)), "\n")
+
+# Función auxiliar para auditar coherencia entre una variable numérica y su etiqueta en df_long
+auditar_etiqueta <- function(col_num, item_long) {
+  pacientes_con_item <- df_long |>
+    filter(Clinical_Item == item_long) |>
+    pull(Patient_ID) |>
+    unique()
+  
+  df_wide |>
+    mutate(Etiqueta_Activa = Patient_ID %in% pacientes_con_item) |>
+    group_by(Etiqueta_Activa) |>
+    summarise(
+      N = n(),
+      N_NA = sum(is.na(.data[[col_num]])),
+      Min = min(.data[[col_num]], na.rm = TRUE),
+      Mediana = median(.data[[col_num]], na.rm = TRUE),
+      Max = max(.data[[col_num]], na.rm = TRUE),
+      .groups = "drop"
+    ) |>
+    mutate(Variable = col_num, Etiqueta_Long = item_long, .before = 1)
+}
+
+# Todos los pares, se podría hacer sobre menos
+tabla_coherencia <- bind_rows(
+  auditar_etiqueta("Age_Years", "RF_Age_Over65"),
+  auditar_etiqueta("Systolic_BP_mmHg", "LAB_Hypotension_Shock"),
+  auditar_etiqueta("SpO2_pct", "LAB_Hypoxemia_SpO2_Low"),
+  auditar_etiqueta("Temp_C", "SYM_High_Fever"),
+  auditar_etiqueta("WBC_10e3_uL", "LAB_Leukocytosis_WBC_High"),
+  auditar_etiqueta("Troponin_I_ng_L", "LAB_Troponin_I_High"),
+  auditar_etiqueta("Lactate_mmol_L", "LAB_Lactate_Over_2mmol"),
+  auditar_etiqueta("Creatinine_mg_dL", "LAB_Creatinine_Elevated"),
+  auditar_etiqueta("Glucose_mg_dL", "LAB_Hyperglycemia_Over250")
+)
+
+tabla_coherencia |>
+  kable(digits = 2, caption = "Auditoría de coherencia entre valores numéricos (wide) y etiquetas pre-discretizadas (long)")
+```
+
+Se puede observar como:
+
+-   **Hay umbrales exactos y coherente en 3 de las 4 variables**
+    -   Age_Years $\rightarrow$ RF_Age_Over65: Corte exacto en $\ge 65$ años
+    -   SpO2_pct $\rightarrow$ LAB_Hypoxemia_SpO2_Low: Corte exacto en $< 92\%$
+    -   WBC_10e3_uL $\rightarrow$ LAB_Leukocytosis_WBC_High: Corte exacto en $> 12,0$
+-   **Inconsistencias**
+    -   Aquí sí hay un solapamiento claro entre `37,3 °C` y `37,9 °C`: hay pacientes etiquetados como `SYM_High_Fever = TRUE` con solo 37,3 °C, mientras que otros con 37,9 °C están en `FALSE`.
+    -   La etiqueta `LAB_Hypotension_Shock` corta en \< 90 mmHg, pero esconde dentro de FALSE tensiones de hasta 216,00 mmHg (crisis hipertensiva grave).
+    
+
+
+## 2. Cuestión de investigación
+
+## 3. Aplicación interactiva Shiny y despliegue
+
+## 4. Bitácora y auditoría crítica del uso de la IA
+
+### 4.1 Histórico trazable de prompts e iteraciones
+
+#### 4.1.1 Histórico de la preparación de datos
+
+-   **Prompt: Tengo que preparar datos, consultar datos ausentes y un escalado conceptual, que es lo más importante que deba tener en cuenta? Y cómo puedo hacerlo de la mejor forma posible en R, voy a trabajar con tidyverse, arules y fcaR, muéstrame código de ejemplo.**
+
+Me ha propuesto un flujo de trabajo bastante completo, primero gestionar los valores aunsentes (NA), luego aplicar el escalado conceptual a cada tipo de varialbe usando `tidiverse` para poder analizar los mismos datos tanto con `fcaR`como con `arules`. También me ha mostrado bastante código que he modificado levemente para mi caso.
+
+-   **Prompt: Quiero hacer una tabla elegante en R, como puedo hacerlo?**
+
+Me ha mostrado algunos comandos de kable, y también he añadido el paquete `kableExtra` para que las tablas comparativas sea más atractivas.
+
+-   **Prompt: He obtenido los siguientes valores, junto a el máximo y el mínimo, pero no tengo conocimientos médicos por lo que no entiendo si son valores normales o anormales, explicame cada valor y si es un valor normal**
+
+Me ha explicado cada valor de la tabla, como por ejemplo que significa que la tensión sistólica esté entre 68 mmHg - 216 mmHg. Con esta ayuda he escrito la explicación de la tabla.
+
+-   \*\*Prompt: Tengo que comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos (clinical_episodes_wide.csv y clinical_transactions_long.csv.), pero no entiendo bien que se está pidiendo o como hacerlo exactamente,
+
+### 4.2 Auditoría de errores y limitaciones de la IA
+
+### 4.3 Aportación personal y dirección incremental
+
+-   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar 2 etiquetas para discretizar los valores (ALTO, Normal), y si ninguno está a TRUE indica ausencia.
