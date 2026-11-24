@@ -4,9 +4,21 @@ author: "Matteo Karim Curcio"
 date: today
 format:
   html:
-    embed-resources: true
+    theme: cosmo
     toc: true
+    toc-location: left
     toc-depth: 3
+    toc-title: "Contenido"
+    number-sections: false
+    code-fold: true
+    code-summary: "Ver código R"
+    code-tools: true
+    smooth-scroll: true
+    embed-resources: true
+    df-print: paged
+execute:
+  warning: false
+  message: false
 ---
 
 ## 1. Núcleo técnico y análisis incremental
@@ -109,7 +121,7 @@ La tabla anterior radiografía las 10 variables numéricas tanto en el históric
     -   **Analíticas especializadas** (Troponin_I con 65,13% de NA y Lactate con 76,03% de NA): Faltan en la mayoría de pacientes porque en urgencias solo se piden cuando el médico sospecha algo grave.
 -   **En Triaje llegan pacientes con analíticas todavía pendientes**: En la columna `NA_Triage_Count` vemos que entre los 15 pacientes nuevos también hay valores ausentes (7 sin troponina, 5 sin lactato, 1 sin leucocitos, 1 sin creatinina y 1 sin glucosa).
 
-#### Semántica del dato ausente (NA)
+#### 1.1.1 Semántica del dato ausente (NA)
 
 Para codificar la ausencia de evidencia (NA) sin introducir sesgos en el modelo, se evaluaron distintas alternativas frente a las variables con valores ausentes (como troponina, lactato o glucosa). Rellenar los NA con la **media** se descartó porque asignaría valores de una prueba a pacientes a los que nunca se les solicitó, falseando su perfil clínico. **Eliminar las filas con NA** tampoco es viable, ya que supondría perder más de la mitad del conjunto de datos y sesgar el análisis hacia los casos más graves. Asimismo, **crear etiquetas** explícitas para los valores ausentes (como Troponina_NA) saturaría las transacciones con un ítem muy frecuente, generando reglas sin casi ningún valor.
 
@@ -145,29 +157,23 @@ itemFrequencyPlot(
 )
 ```
 
-```{r}
-df_long |>
-  distinct(Domain, Clinical_Item) |>
-  arrange(Domain, Clinical_Item) |>
-  kable(caption = "Catálogo de dominios e ítems pre-discretizados en clinical_transactions_long.csv")
-
-# Inspección de los 15 nuevos pacientes en triaje 
-df_triage |>
-  select(Case_ID, Biological_Sex, all_of(vars_num)) |>
-  kable(digits = 2, caption = "Variables observables y analíticas de los 15 pacientes de prueba en triaje")
-```
-
 Ahora se va a comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos: `clinical_episodes_wide.csv y clinical_transactions_long.csv`.
 
 ```{r}
-
+# Comprobación de identidad entre wide y long
 ids_wide <- unique(df_wide$Patient_ID)
 ids_long <- unique(df_long$Patient_ID)
 
-cat("Pacientes solo en wide:", length(setdiff(ids_wide, ids_long)), "\n")
-cat("Pacientes solo en long:", length(setdiff(ids_long, ids_wide)), "\n")
+cat(
+  "Pacientes solo en wide:", length(setdiff(ids_wide, ids_long)),
+  "| Pacientes solo en long:", length(setdiff(ids_long, ids_wide))
+)
+```
 
-# Función auxiliar para auditar coherencia entre una variable numérica y su etiqueta en df_long
+Existe una correspondencia 1:1, es decir, ambos conjuntos describen exactamente a los mismos 7.500 pacientes sin registros perdidos ni descuadres al cruzarlos por `Patient_ID`.
+
+```{r}
+# Función auxiliar para auditar coherencia entre variable numérica y etiqueta en df_long
 auditar_etiqueta <- function(col_num, item_long) {
   pacientes_con_item <- df_long |>
     filter(Clinical_Item == item_long) |>
@@ -178,17 +184,17 @@ auditar_etiqueta <- function(col_num, item_long) {
     mutate(Etiqueta_Activa = Patient_ID %in% pacientes_con_item) |>
     group_by(Etiqueta_Activa) |>
     summarise(
-      N = n(),
-      N_NA = sum(is.na(.data[[col_num]])),
-      Min = min(.data[[col_num]], na.rm = TRUE),
+      N       = n(),
+      N_NA    = sum(is.na(.data[[col_num]])),
+      Min     = min(.data[[col_num]], na.rm = TRUE),
       Mediana = median(.data[[col_num]], na.rm = TRUE),
-      Max = max(.data[[col_num]], na.rm = TRUE),
+      Max     = max(.data[[col_num]], na.rm = TRUE),
       .groups = "drop"
     ) |>
     mutate(Variable = col_num, Etiqueta_Long = item_long, .before = 1)
 }
 
-# Todos los pares, se podría hacer sobre menos
+# 4. Ejecución sobre los 9 pares detectados
 tabla_coherencia <- bind_rows(
   auditar_etiqueta("Age_Years", "RF_Age_Over65"),
   auditar_etiqueta("Systolic_BP_mmHg", "LAB_Hypotension_Shock"),
@@ -205,16 +211,195 @@ tabla_coherencia |>
   kable(digits = 2, caption = "Auditoría de coherencia entre valores numéricos (wide) y etiquetas pre-discretizadas (long)")
 ```
 
-Se puede observar como:
+Se puede observar cómo:
 
--   **Hay umbrales exactos y coherente en 3 de las 4 variables**
-    -   Age_Years $\rightarrow$ RF_Age_Over65: Corte exacto en $\ge 65$ años
-    -   SpO2_pct $\rightarrow$ LAB_Hypoxemia_SpO2_Low: Corte exacto en $< 92\%$
-    -   WBC_10e3_uL $\rightarrow$ LAB_Leukocytosis_WBC_High: Corte exacto en $> 12,0$
--   **Inconsistencias**
-    -   Aquí sí hay un solapamiento claro entre `37,3 °C` y `37,9 °C`: hay pacientes etiquetados como `SYM_High_Fever = TRUE` con solo 37,3 °C, mientras que otros con 37,9 °C están en `FALSE`.
-    -   La etiqueta `LAB_Hypotension_Shock` corta en \< 90 mmHg, pero esconde dentro de FALSE tensiones de hasta 216,00 mmHg (crisis hipertensiva grave).
-    
+-   **Existen umbrales exactos y coherentes en 8 de las 9 variables auditadas:**
+    -   `Age_Years` $\rightarrow$ `RF_Age_Over65`: corte exacto en $\ge 65$ años (`FALSE`: $[18, 64]$; `TRUE`: $[65, 96]$).
+    -   `Systolic_BP_mmHg` $\rightarrow$ `LAB_Hypotension_Shock`: corte exacto en $< 90\text{ mmHg}$ (`FALSE`: $[90, 216]$; `TRUE`: $[68, 89]$).
+    -   `SpO2_pct` $\rightarrow$ `LAB_Hypoxemia_SpO2_Low`: corte exacto en $< 92\%$ (`FALSE`: $[92, 100]$; `TRUE`: $[82, 91]$).
+    -   `WBC_10e3_uL` $\rightarrow$ `LAB_Leukocytosis_WBC_High`: corte exacto en $> 12,0$ (`FALSE`: $[1,7;\ 12,0]$; `TRUE`: $[12,1;\ 32,2]$).
+    -   `Troponin_I_ng_L`, `Lactate_mmol_L`, `Creatinine_mg_dL` y `Glucose_mg_dL`: mantienen separación estricta sin solapamiento entre `FALSE` y `TRUE`, agrupando además el 100% de sus `NA` en `FALSE` (ausencia de hallazgo).
+-   **Inconsistencia y pérdida de resolución detectadas (justificación del re-escalado propio):**
+    -   **Solapamiento en `Temp_C`:** existe un solapamiento entre $37,3\,^\circ\text{C}$ y $37,9\,^\circ\text{C}$: hay pacientes etiquetados como `SYM_High_Fever = TRUE` con solo $37,3\,^\circ\text{C}$ (posible registro por anamnesis/reporte previo), mientras otros con $37,9\,^\circ\text{C}$ figuran como `FALSE`.
+    -   **Ceguera a extremos opuestos y gravedad:** etiquetas unidireccionales como `LAB_Hypotension_Shock` ($< 90\text{ mmHg}$) agrupan dentro de `FALSE` tensiones de hasta $216,00\text{ mmHg}$ (crisis hipertensiva grave), lo que justifica sustituir estas 9 etiquetas binarias por un escalado conceptual propio.
+
+#### 1.1.2 Escalado conceptual
+
+Como los algoritmos de reglas y conceptos solo entienden de "sí" (`1`) o "no" (`0`), hemos traducido los números continuos de cada paciente a preguntas médicas claras usando dos criterios sencillos:
+
+-   **Si el peligro va en un solo sentido (escala ordinal):** por ejemplo, cuanto más alto el lactato o más baja la saturación de oxígeno, peor está el paciente. Aquí usamos cortes acumulativos para que un caso grave active también el aviso moderado (si tienes $\ge 80$ años, también tienes $\ge 65$).
+-   **Si el peligro está en los dos extremos (escala por intervalos):** por ejemplo, en la tensión arterial o la glucosa tan peligroso es tenerla por los suelos como por las nubes. Aquí dividimos los valores en cajones separados (bajo, normal, alto, crítico) y luego borramos el cajón `"Normal"` para quedarnos solo con las alertas médicas reales (si todas están desactivadas es normal, no hace falta esta redundancia).
+
+Por último, si a un paciente no se le hizo una analítica y tiene un dato vacío (`NA`), no nos lo inventamos: lo dejamos todo a `0` para que el sistema solo active alertas cuando haya un resultado real que lo respalde.
+
+```{r}
+library(fcaR)
+
+# Función reutilizable de escalado conceptual nativo con fcaR
+crear_contexto_escalado <- function(df, id_col) {
+  df_num <- df |>
+    select(all_of(vars_num)) |>
+    as.data.frame()
+  rownames(df_num) <- df[[id_col]]
+  
+  fc <- FormalContext$new(df_num)
+  
+  # 1. Escalas ORDINALES (variables unidireccionales de gravedad)
+  fc$scale("Age_Years",        type = "ordinal", comparison = `>=`, values = c(65, 80))
+  fc$scale("SpO2_pct",         type = "ordinal", comparison = `<=`, values = c(87, 91))
+  fc$scale("Troponin_I_ng_L",  type = "ordinal", comparison = `>=`, values = c(50, 200))
+  fc$scale("Lactate_mmol_L",   type = "ordinal", comparison = `>=`, values = c(2.0, 4.0))
+  fc$scale("Creatinine_mg_dL", type = "ordinal", comparison = `>=`, values = c(1.5, 3.0))
+  
+  # 2. Escalas por INTERVALOS (variables bidireccionales con ambos extremos patológicos)
+  fc$scale("Systolic_BP_mmHg", type = "interval",
+           values = c(0, 90, 140, 180, 300),
+           interval_names = c("Hypotension", "Normal", "Hypertension", "Crisis"))
+  
+  fc$scale("Heart_Rate_bpm",   type = "interval",
+           values = c(0, 60, 100, 120, 300),
+           interval_names = c("Bradycardia", "Normal", "Tachycardia", "SevereTachy"))
+  
+  fc$scale("Temp_C",           type = "interval",
+           values = c(30, 36.0, 38.0, 39.0, 45),
+           interval_names = c("Hypothermia", "Normal", "Fever", "HighFever"))
+  
+  fc$scale("WBC_10e3_uL",      type = "interval",
+           values = c(0, 4.0, 12.0, 20.0, 100),
+           interval_names = c("Leukopenia", "Normal", "Leukocytosis", "SevereLeuko"))
+  
+  fc$scale("Glucose_mg_dL",    type = "interval",
+           values = c(0, 70, 250, 400, 1000),
+           interval_names = c("Hypoglycemia", "Normal", "Hyperglycemia", "SevereHyper"))
+  
+  return(fc)
+}
+
+# Aplicamos el mismo escalado al histórico (7.500) y a triaje (15)
+fc_wide_num   <- crear_contexto_escalado(df_wide, "Patient_ID")
+fc_triage_num <- crear_contexto_escalado(df_triage, "Case_ID")
+
+# Inspección de escalas y conocimiento de fondo (Sección 3 de la guía)
+cat("=== Ejemplo de escalas aplicadas (Age_Years y Systolic_BP_mmHg) ===\n")
+print(fc_wide_num$get_scales(c("Age_Years", "Systolic_BP_mmHg")))
+
+cat("\n=== Conocimiento de fondo derivado de las escalas ===\n")
+print(fc_wide_num$background_knowledge())
+
+# Prevalencia de cada atributo formal generado
+mat_scaled <- as.matrix(fc_wide_num$incidence())
+
+resumen_escalado <- tibble(
+  Atributo_Formal = colnames(mat_scaled),
+  N_Casos         = as.integer(colSums(mat_scaled)),
+  Porcentaje      = round(100 * colSums(mat_scaled) / nrow(mat_scaled), 2)
+) |>
+  arrange(desc(N_Casos))
+
+resumen_escalado |>
+  kable(caption = "Prevalencia de atributos formales generados con fcaR::scale() (N = 7.500)")
+```
+
+```{r}
+# Extraer matrices binarias limpias (eliminando los atributos "... is Normal")
+mat_num_wide <- as.matrix(fc_wide_num$incidence())
+mat_num_wide <- mat_num_wide[, !grepl(" is Normal$", colnames(mat_num_wide))]
+
+mat_num_triage <- as.matrix(fc_triage_num$incidence())
+mat_num_triage <- mat_num_triage[, !grepl(" is Normal$", colnames(mat_num_triage))]
+
+# Etiquetas antiguas de df_long que sustituimos por nuestro escalado propio
+items_sustituidos <- c(
+  "RF_Age_Over65",
+  "LAB_Hypotension_Shock",
+  "LAB_Hypoxemia_SpO2_Low",
+  "SYM_High_Fever",
+  "LAB_Leukocytosis_WBC_High",
+  "LAB_Troponin_I_High",
+  "LAB_Lactate_Over_2mmol",
+  "LAB_Creatinine_Elevated",
+  "LAB_Hyperglycemia_Over250"
+)
+
+# Convertir df_long filtrado a matriz binaria alineada por Patient_ID
+df_long_filtrado <- df_long |>
+  distinct(Patient_ID, Clinical_Item) |>
+  filter(!Clinical_Item %in% items_sustituidos)
+
+mat_long <- df_long_filtrado |>
+  mutate(val = 1L) |>
+  pivot_wider(
+    id_cols     = Patient_ID,
+    names_from  = Clinical_Item,
+    values_from = val,
+    values_fill = 0L
+  ) |>
+  column_to_rownames("Patient_ID") |>
+  as.matrix()
+
+# Asegurar exactamente el mismo orden de filas (Patient_ID) en ambas matrices
+mat_long <- mat_long[rownames(mat_num_wide), ]
+
+# Unificación en la matriz maestra y creación de los objetos para fcaR y arules
+mat_final   <- cbind(mat_num_wide, mat_long)
+fc_final    <- FormalContext$new(mat_final)
+trans_final <- fc_final$to_transactions()
+
+summary(trans_final)
+```
+
+En resumen, para dejar los datos listos hemos cruzado los dos ficheros originales comprobando que encajan al 100% en los 7.500 pacientes, y hemos sustituido las etiquetas antiguas del hospital por nuestro propio escalado sobre las **10 variables numéricas**.
+
+Para ello, usamos escalas ordinales en las que solo suben o bajan hacia un lado:
+
+-   **`Age_Years` (Edad):** $\ge 65$ y $\ge 80$ años.
+-   **`SpO2_pct` (Saturación** $\text{O}_2$): $\le 91\%$ y $\le 87\%$.
+-   **`Troponin_I_ng_L` (Troponina I):** $\ge 50$ y $\ge 200\text{ ng/L}$.
+-   **`Lactate_mmol_L` (Lactato):** $\ge 2,0$ y $\ge 4,0\text{ mmol/L}$.
+-   **`Creatinine_mg_dL` (Creatinina):** $\ge 1,5$ y $\ge 3,0\text{ mg/dL}$.
+
+E intervalos separados en las que tienen dos extremos peligrosos, quitando el tramo "Normal" para quedarnos solo con las alertas médicas y dejando los datos vacíos (`NA`) a `0` para no inventar resultados:
+
+-   **`Systolic_BP_mmHg` (Tensión sistólica):** Hipotensión ($\le 90$), Hipertensión ($140\text{–}180$) y Crisis ($> 180$).
+-   **`Heart_Rate_bpm` (Frecuencia cardíaca):** Bradicardia ($\le 60$), Taquicardia ($100\text{–}120$) y Taquicardia grave ($> 120$).
+-   **`Temp_C` (Temperatura):** Hipotermia ($\le 36,0\,^\circ\text{C}$), Fiebre ($38,0\text{–}39,0\,^\circ\text{C}$) y Fiebre alta ($> 39,0\,^\circ\text{C}$).
+-   **`WBC_10e3_uL` (Leucocitos):** Leucopenia ($\le 4,0$), Leucocitosis ($12,0\text{–}20,0$) y Leucocitosis grave ($> 20,0$).
+-   **`Glucose_mg_dL` (Glucosa):** Hipoglucemia ($\le 70$), Hiperglucemia ($250\text{–}400$) y Hiperglucemia grave ($> 400$).
+
+Al unir estas nuevas 25 alertas con los 67 síntomas, diagnósticos y tratamientos clínicos, hemos conseguido una tabla final limpia de **7.500 pacientes × 92 atributos** lista para buscar reglas e implicaciones.
+
+```{r}
+dx_ejemplo  <- grep("^DX_", colnames(mat_final), value = TRUE)[1]
+rec_ejemplo <- grep("^REC_", colnames(mat_final), value = TRUE)[1]
+
+cols_muestra <- c(
+  "Age_Years >= 65",
+  "Age_Years >= 80",
+  "SpO2_pct <= 91",
+  "Systolic_BP_mmHg is Hypertension",
+  "Lactate_mmol_L >= 2",
+  "SYM_Dyspnea",
+  "RF_Hypertension",
+  dx_ejemplo,
+  rec_ejemplo
+)
+
+cols_muestra <- intersect(cols_muestra, colnames(mat_final))
+
+as.data.frame(mat_final[1:6, cols_muestra]) |>
+  rownames_to_column("Patient_ID") |>
+  kable(
+    align = "c",
+    caption = "Muestra de la matriz maestra binaria final (6 primeros episodios y selección de atributos escalados y clínicos)"
+  ) |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover", "condensed"),
+    full_width = FALSE
+  )
+```
+
+### 1.2 Patrones probabilísticos (Reglas de Asociación)
+
 
 
 ## 2. Cuestión de investigación
@@ -224,6 +409,8 @@ Se puede observar como:
 ## 4. Bitácora y auditoría crítica del uso de la IA
 
 ### 4.1 Histórico trazable de prompts e iteraciones
+
+No se incluyen en este histórico los prompts dedicados exclusivamente al formato visual y la maquetación del documento, donde la IA sirvió simplemente para mantener una estructura ordenada y una presentación clara.
 
 #### 4.1.1 Histórico de la preparación de datos
 
@@ -239,10 +426,22 @@ Me ha mostrado algunos comandos de kable, y también he añadido el paquete `kab
 
 Me ha explicado cada valor de la tabla, como por ejemplo que significa que la tensión sistólica esté entre 68 mmHg - 216 mmHg. Con esta ayuda he escrito la explicación de la tabla.
 
--   \*\*Prompt: Tengo que comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos (clinical_episodes_wide.csv y clinical_transactions_long.csv.), pero no entiendo bien que se está pidiendo o como hacerlo exactamente,
+-   **Prompt: Tengo que comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos (clinical_episodes_wide.csv y clinical_transactions_long.csv.), pero no entiendo bien que se está pidiendo o como hacerlo exactamente**
+
+La IA me mostró distitnas formas de hacerlo y que se está pidiendo exactamente en este contexto, uso bastante código generado por ella.
+
+-   **Prompt: Tengo 9 variables que tengo que discretizar dentro de rango que tengan sentido, no tengo conocimientos medicos asi que no se como hacerlo, te voy a pasar las variables y me dices que rangos son logicos: ... (variables continuas)**
+
+Me devolvió los rangos que he usado finalmente para discretizar las variables.
 
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
+-   La IA propuso tratar los datos ausentes asignando una etiqueta del estilo `Troponina_NA = TRUE`, que indica si el valor es `NA`, pero esto generaría muchas reglas sin valor ya que es muy común tener ciertos valores como `NA`.
+
+-   Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
+
 ### 4.3 Aportación personal y dirección incremental
 
--   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar 2 etiquetas para discretizar los valores (ALTO, Normal), y si ninguno está a TRUE indica ausencia.
+-   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar vairas etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
+
+-   Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
