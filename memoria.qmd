@@ -348,6 +348,31 @@ trans_final <- fc_final$to_transactions()
 summary(trans_final)
 ```
 
+Observamos que el conjunto transaccional obtenido presenta una densidad del **12,89 %**, lo que indica que estamos ante una matriz dispersa, ya que cada paciente presenta únicamente una pequeña parte de los 92 atributos disponibles.
+
+Cada paciente tiene una media de 11,85 ítems activos y una mediana de 11, con un mínimo de 5 y un máximo de 30.
+
+Para visualizar esta dispersión, representamos gráficamente la matriz de incidencia de los primeros 100 pacientes.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 7
+#| fig-cap: "Matriz de incidencia de los primeros 100 pacientes."
+
+image(
+  trans_final[1:100],
+  main = "Matriz de incidencia clínica",
+  xlab = "Atributos clínicos",
+  ylab = "Pacientes"
+)
+```
+
+La representación gráfica de los primeros 100 pacientes permite apreciar el carácter disperso de la matriz, con un claro predominio de espacios vacíos. Sin embargo, también se observan concentraciones verticales de determinados atributos y agrupaciones de ítems activos en algunos pacientes, lo que sugiere la existencia de posibles patrones de coocurrencia que estudiaremos posteriormente mediante reglas de asociación.
+
+Entre los atributos más frecuentes destacan la hipertensión como antecedente (`RF_Hypertension`), presente en el 61,29 % de los pacientes, la disnea (`SYM_Dyspnea`), con un 54,01 %, y la edad igual o superior a 65 años, con un 48,99 %.
+
+Esta elevada prevalencia de determinados atributos deberá tenerse en cuenta en la posterior extracción de reglas de asociación, ya que podrían aparecer en numerosas reglas sin aportar necesariamente conocimiento clínico relevante.
+
 En resumen, para dejar los datos listos hemos cruzado los dos ficheros originales comprobando que encajan al 100% en los 7.500 pacientes, y hemos sustituido las etiquetas antiguas del hospital por nuestro propio escalado sobre las **10 variables numéricas**.
 
 Para ello, usamos escalas ordinales en las que solo suben o bajan hacia un lado:
@@ -400,7 +425,859 @@ as.data.frame(mat_final[1:6, cols_muestra]) |>
 
 ### 1.2 Patrones probabilísticos (Reglas de Asociación)
 
+Una vez construido el conjunto transaccional, utilizaremos el algoritmo Apriori para descubrir asociaciones entre los atributos clínicos de los pacientes. Nuestro objetivo final será relacionar la evidencia observable en triaje con los diagnósticos establecidos y las actuaciones terapéuticas recomendadas.
 
+Para ello, seguiremos un enfoque incremental, partiendo de una extracción básica de reglas de asociación y analizando sus limitaciones para introducir posteriormente restricciones y medidas de interés que permitan obtener patrones clínicamente relevantes.
+
+#### 1.2.1 Análisis exploratorio de frecuencias
+
+Antes de aplicar Apriori, estudiaremos la frecuencia individual de los atributos clínicos, puesto que esta condiciona el soporte máximo que pueden alcanzar las reglas en las que participan. Esto nos permitirá identificar tanto atributos muy prevalentes como otros minoritarios que podrían quedar excluidos al establecer un soporte mínimo demasiado restrictivo.
+
+**Distribución general de los atributos clínicos**
+
+```{r}
+itemFrequencyPlot(
+  trans_final,
+  topN = 15,
+  type = "relative",
+  col = "#3B82F6",
+  main = "Top 15 atributos clínicos más frecuentes",
+  ylab = "Frecuencia relativa (soporte)",
+  las = 2,
+  cex.names = 0.7
+)
+```
+
+Para complementar la representación gráfica, obtenemos la frecuencia absoluta y relativa de los diez atributos más frecuentes.
+
+```{r}
+freq_abs <- itemFrequency(trans_final, type = "absolute")
+freq_rel <- itemFrequency(trans_final, type = "relative")
+
+tabla_frecuencias <- tibble(
+  Atributo = names(freq_abs),
+  Frecuencia = as.integer(freq_abs),
+  Soporte = as.numeric(freq_rel)
+) |>
+  arrange(desc(Frecuencia))
+
+tabla_frecuencias |>
+  slice_head(n = 10) |>
+  mutate(Porcentaje = sprintf("%.2f%%", Soporte * 100)) |>
+  kable(
+    caption = "Los 10 atributos clínicos más frecuentes",
+    digits = 4
+  )
+```
+
+A partir de la gráfica y la tabla anteriores, podemos anticipar dos posibles problemas en la extracción de reglas de asociación:
+
+-   **Efecto de la prevalencia:** la hipertensión como antecedente es el atributo más frecuente (61,29 %), seguido de la disnea (54,01 %) y la edad igual o superior a 65 años (48,99 %). La elevada prevalencia de estos atributos podría generar reglas con un soporte elevado y, cuando aparecen como consecuentes, una **confianza elevada** sin que necesariamente exista una asociación relevante. Por ello, será necesario considerar otras medidas de interés, como el lift.
+
+-   **Relaciones triviales del escalado conceptual:** encontramos atributos correspondientes a distintos umbrales de una misma variable, como `SpO2_pct <= 87` y `SpO2_pct <= 91`. Por construcción, el primero implica necesariamente al segundo, por lo que encontrar una regla entre ambos no aportaría conocimiento clínico nuevo. Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
+
+Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
+
+**Prevalencia de los diagnósticos clínicos (DX\_)**
+
+Una vez identificados los atributos dominantes, resulta igualmente importante estudiar aquellos **menos frecuentes**. Dado que nuestro objetivo final es recomendar diagnósticos y tratamientos, analizaremos por separado la prevalencia de los posibles consecuentes de nuestras reglas.
+
+```{r}
+tabla_frecuencias |>
+  filter(startsWith(Atributo, "DX_")) |>
+  arrange(Soporte) |>
+  mutate(Porcentaje = sprintf("%.2f%%", Soporte * 100)) |>
+  kable(
+    caption = "Prevalencia de los diagnósticos clínicos",
+    digits = 4
+  )
+```
+
+Los diagnósticos más frecuentes son la lesión renal aguda (19,65 %), la insuficiencia cardíaca descompensada (18,45 %) y la neumonía bacteriana (18,33 %). En el extremo contrario encontramos el ictus isquémico agudo (6,09 %), el síndrome cardiorrenal (6,33 %) y el lupus eritematoso sistémico (6,39 %).
+
+Esta diferencia de prevalencia es especialmente relevante a la hora de establecer el soporte mínimo de Apriori, puesto que el soporte de una regla nunca puede superar el soporte individual de su consecuente:
+
+$$
+\operatorname{supp}(X \Rightarrow Y)
+= \operatorname{supp}(X \cup Y)
+\leq \operatorname{supp}(Y)
+$$
+
+Por ejemplo, si fijásemos un soporte mínimo del 10 %, excluiríamos directamente **seis de los once diagnósticos**, independientemente de la confianza que pudieran alcanzar sus reglas.
+
+**Prevalencia de las recomendaciones terapéuticas (`REC_`)**
+
+```{r}
+tabla_frecuencias |>
+  filter(startsWith(Atributo, "REC_")) |>
+  arrange(Soporte) |>
+  mutate(Porcentaje = sprintf("%.2f%%", Soporte * 100)) |>
+  kable(
+    caption = "Prevalencia de las recomendaciones terapéuticas",
+    digits = 4
+  )
+```
+
+En el caso de las recomendaciones terapéuticas, las diferencias de prevalencia son todavía más acusadas. Mientras que la administración de antibióticos intravenosos de amplio espectro aparece en el 22,92 % de los pacientes, encontramos actuaciones mucho menos frecuentes, como:
+
+-   Restricción de fluidos y uso precoz de vasopresores: **1,48 %**.
+-   Recomendación de evitar la anticoagulación: **2,92 %**.
+
+Estas últimas resultan especialmente interesantes para nuestro sistema, ya que podrían estar relacionadas con excepciones o contraindicaciones de los tratamientos habituales. Sin embargo, ambas quedarían directamente excluidas si estableciésemos un soporte mínimo del 5 %.
+
+En resumen, hemos visto que no todos los atributos tienen la misma frecuencia y que algunos de los menos frecuentes pueden ser especialmente interesantes para nuestro problema, como las recomendaciones relacionadas con la restricción de fluidos o la anticoagulación.
+
+Por ello, comenzaremos aplicando Apriori con unos valores iniciales de soporte y confianza, para comprobar qué reglas obtenemos, cuáles quedan fuera y cómo podemos mejorar los resultados modificando estos parámetros.
+
+#### 1.2.2 Extracción inicial de reglas de asociación
+
+Comenzamos aplicando el algoritmo Apriori sobre el conjunto transaccional completo (`trans_final`), sin establecer restricciones sobre los atributos que pueden aparecer en el antecedente o en el consecuente de las reglas.
+
+Teniendo en cuenta el análisis de frecuencias anterior, establecemos los siguientes parámetros iniciales:
+
+-   **Soporte mínimo (5 %):** exigimos que los atributos de cada regla aparezcan conjuntamente en al menos 375 pacientes.
+-   **Confianza mínima (50 %):** exigimos que al menos la mitad de los pacientes que presentan el antecedente también presenten el consecuente.
+-   **Longitud mínima (2):** evitamos generar reglas con antecedentes vacíos.
+
+Estos valores serán nuestro punto de partida y los iremos modificando en función de los resultados obtenidos.
+
+```{r}
+reglas_base <- apriori(
+  trans_final,
+  parameter = list(
+    supp = 0.05,
+    conf = 0.50,
+    minlen = 2,
+    target = "rules"
+  ),
+  control = list(verbose = FALSE)
+)
+
+cat("Número de reglas obtenidas:", length(reglas_base), "\n")
+
+summary(reglas_base)
+```
+
+Tras aplicar Apriori, obtenemos un total de **245.941 reglas de asociación**, una cantidad bastante elevada teniendo en cuenta que partimos de 92 atributos.
+
+En cuanto a la longitud de las reglas, observamos que predominan aquellas que contienen entre 7 y 10 ítems, con una longitud media de 7,45. Esto dificulta su inspección e interpretación individual.
+
+También llama la atención que la confianza media sea del 98,3 %, mientras que el soporte medio es de tan solo el 6,37 %. Estos resultados nos hacen pensar que podrían existir numerosas reglas redundantes que describen combinaciones de atributos sobre los mismos grupos de pacientes, algo que comprobaremos más adelante.
+
+```{r}
+reglas_base |>
+  sort(by = "support", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Entre las reglas con mayor soporte predominan los atributos que habíamos identificado anteriormente como los más frecuentes, como la hipertensión, la disnea y la edad igual o superior a 65 años.
+
+Un ejemplo interesante es la regla `{SYM_Dyspnea} => {RF_Hypertension}`, que presenta un soporte del 35,19 % y una confianza del 65,14 %. Sin embargo, su lift es de tan solo 1,063.
+
+Esto se explica porque la hipertensión ya está presente en el 61,29 % de los pacientes, por lo que conocer que un paciente presenta disnea apenas aumenta la probabilidad de que tenga dicho antecedente. Comprobamos así que un soporte y una confianza elevados no implican necesariamente una asociación fuerte.
+
+```{r}
+reglas_base |>
+  sort(by = "confidence", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+```{r}
+reglas_base |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Al ordenar las reglas por confianza y lift, encontramos asociaciones más específicas, como la regla `{SYM_Aphasia_Dysarthria} => {DX_Acute_Ischemic_Stroke}`, con una confianza del 100 % y un lift de 16,41.
+
+Sin embargo, también encontramos reglas como `{REC_Stroke_Unit_IV_Thrombolysis} => {DX_Acute_Ischemic_Stroke}`, con los mismos valores de confianza y lift, pero que no nos resultan útiles para nuestro objetivo, ya que utilizan como antecedente un tratamiento que **todavía desconocemos en triaje**.
+
+Esto ocurre porque hemos aplicado Apriori sin distinguir entre los distintos tipos de atributos. Para nuestro recomendador nos interesa que:
+
+-   **Antecedente (LHS):** únicamente aparezcan factores de riesgo (`RF_`), síntomas (`SYM_`), pruebas disponibles (`LAB_`) y atributos obtenidos del escalado de las variables numéricas.
+-   **Consecuente (RHS):** únicamente aparezcan diagnósticos (`DX_`) o recomendaciones terapéuticas (`REC_`).
+
+Por tanto, muchas de las reglas obtenidas, aunque sean estadísticamente interesantes, no serán útiles para nuestro sistema de recomendación.
+
+#### 1.2.3 Refinamiento de las reglas de asociación
+
+Tras analizar los resultados de la primera extracción, vamos a introducir una serie de mejoras para reducir el número de reglas y obtener asociaciones que se ajusten mejor a nuestro objetivo.
+
+##### **Restricción de antecedentes y consecuentes**
+
+El primer cambio consiste en utilizar el parámetro `appearance` de Apriori para controlar qué atributos pueden aparecer en cada lado de la regla.
+
+De esta forma, restringimos los antecedentes a la evidencia disponible en triaje y los consecuentes a los diagnósticos (`DX_`) y las recomendaciones terapéuticas (`REC_`).
+
+Por el momento, mantenemos los mismos valores de soporte y confianza para estudiar únicamente el efecto de esta restricción.
+
+```{r}
+atributos <- itemLabels(trans_final)
+
+# Diagnósticos y recomendaciones terapéuticas
+atributos_dx <- atributos[startsWith(atributos, "DX_")]
+atributos_rec <- atributos[startsWith(atributos, "REC_")]
+
+# Atributos que pueden aparecer como consecuentes
+atributos_rhs <- c(atributos_dx, atributos_rec)
+
+# Atributos observables en triaje
+atributos_lhs <- setdiff(atributos, atributos_rhs)
+
+cat(
+  "Atributos observables:", length(atributos_lhs), "\n",
+  "Diagnósticos (DX_):", length(atributos_dx), "\n",
+  "Tratamientos (REC_):", length(atributos_rec), "\n"
+)
+```
+
+De los 92 atributos disponibles, 68 podrán aparecer en el antecedente de las reglas y los 24 restantes en el consecuente, correspondientes a 11 diagnósticos y 13 recomendaciones terapéuticas.
+
+```{r}
+reglas_dirigidas <- apriori(
+  trans_final,
+  parameter = list(
+    supp = 0.05,
+    conf = 0.50,
+    minlen = 2,
+    target = "rules"
+  ),
+  appearance = list(
+    lhs = atributos_lhs,
+    rhs = atributos_rhs,
+    default = "none"
+  ),
+  control = list(verbose = FALSE)
+)
+
+summary(reglas_dirigidas)
+```
+
+```{r}
+tibble(
+  Extraccion = c("Inicial", "Dirigida"),
+  Numero_reglas = c(
+    length(reglas_base),
+    length(reglas_dirigidas)
+  ),
+  Longitud_media = c(
+    mean(size(reglas_base)),
+    mean(size(reglas_dirigidas))
+  ),
+  Soporte_medio = c(
+    mean(quality(reglas_base)$support),
+    mean(quality(reglas_dirigidas)$support)
+  ),
+  Confianza_media = c(
+    mean(quality(reglas_base)$confidence),
+    mean(quality(reglas_dirigidas)$confidence)
+  ),
+  Lift_medio = c(
+    mean(quality(reglas_base)$lift),
+    mean(quality(reglas_dirigidas)$lift)
+  )
+) |>
+  kable(
+    caption = "Comparación de la extracción inicial y dirigida",
+    digits = 4
+  )
+```
+
+Al introducir las restricciones mediante `appearance`, pasamos de **245.941** a **7.273 reglas**, lo que supone una **reducción del 97,04 %** sin modificar el soporte ni la confianza mínimos.
+
+-   **Longitud media:** disminuye de `7,45` a `5,64` atributos.
+-   ***Lift*** **medio:** aumenta de `5,22` a `7,08`.
+
+Lo más importante de esta reducción es que ahora todas las reglas obtenidas se ajustan a nuestro objetivo: **relacionar la información observable en triaje con posibles diagnósticos y tratamientos**.
+
+Sin embargo, seguimos teniendo un **soporte mínimo del 5 %**, por lo que todavía estamos dejando fuera algunas recomendaciones terapéuticas minoritarias que identificamos en el análisis de frecuencias.
+
+```{r}
+reglas_dirigidas |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Al inspeccionar las reglas con mayor *lift*, comprobamos que ahora los antecedentes contienen únicamente **atributos observables en triaje** y los consecuentes corresponden a **diagnósticos o tratamientos**.
+
+Sin embargo, seguimos encontrando reglas que aportan prácticamente la misma información. Por ejemplo, añadir `RF_Hypertension` a la regla que relaciona `SYM_Sudden_Hemiparesis` con `DX_Acute_Ischemic_Stroke` (Reglas 4 y 10):
+
+-   No mejora la confianza ni el *lift*.
+-   Reduce el soporte del **6,09 %** al **5,45 %**.
+
+Esto nos indica que, además de restringir la extracción, será necesario **eliminar aquellas reglas que resulten redundantes**.
+
+##### **Ajuste del soporte mínimo**
+
+Aunque hemos conseguido reducir considerablemente el número de reglas, seguimos utilizando un soporte mínimo del 5 %. Como vimos en el análisis de frecuencias, este valor deja fuera algunas **recomendaciones terapéuticas** que pueden ser interesantes para nuestro problema.
+
+Por ello, vamos a repetir la extracción utilizando distintos valores de soporte (5 %, 3 %, 2 % y 1 %), manteniendo la confianza mínima del 50 % y las restricciones establecidas mediante `appearance`. De esta forma, podremos estudiar cómo afecta la reducción del soporte al número de reglas y a los diagnósticos y tratamientos representados.
+
+```{r}
+soportes <- c(0.05, 0.03, 0.02, 0.01)
+
+lista_reglas <- lapply(soportes, function(s) {
+  apriori(
+    trans_final,
+    parameter = list(
+      supp = s,
+      conf = 0.50,
+      minlen = 2,
+      target = "rules"
+    ),
+    appearance = list(
+      lhs = atributos_lhs,
+      rhs = atributos_rhs,
+      default = "none"
+    ),
+    control = list(verbose = FALSE)
+  )
+})
+
+names(lista_reglas) <- c("5%", "3%", "2%", "1%")
+
+summary(lista_reglas[["3%"]])
+```
+
+```{r}
+tibble(
+  Soporte_minimo = soportes,
+  Pacientes_minimos = ceiling(soportes * length(trans_final)),
+  Numero_reglas = sapply(lista_reglas, length),
+  Diagnosticos = sapply(lista_reglas, function(r) {
+    length(intersect(itemLabels_used_rhs <- unique(
+      unlist(LIST(rhs(r), decode = TRUE))
+    ), atributos_dx))
+  }),
+  Tratamientos = sapply(lista_reglas, function(r) {
+    length(intersect(
+      unique(unlist(LIST(rhs(r), decode = TRUE))),
+      atributos_rec
+    ))
+  })
+) |>
+  kable(
+    caption = "Efecto del soporte mínimo sobre la minería dirigida"
+  )
+```
+
+Observamos que al reducir el soporte mínimo aumenta considerablemente el número de reglas:
+
+-   **Soporte del 5 %:** conseguimos representar los **11 diagnósticos**, pero únicamente **11 de los 13 tratamientos**.
+-   **Soporte del 1 %:** conseguimos recuperar los **dos tratamientos restantes**, pero pasamos de **7.273** a **299.411 reglas** (aproximadamente 41 veces más).
+
+Por ello, vamos a estudiar si aumentando la **confianza mínima** podemos reducir el número de reglas sin perder los diagnósticos y tratamientos que hemos recuperado.
+
+##### **Ajuste de la confianza mínima**
+
+```{r}
+reglas_conf50 <- lista_reglas[["1%"]]
+
+reglas_conf70 <- reglas_conf50 |>
+  subset(confidence >= 0.70)
+
+reglas_conf90 <- reglas_conf50 |>
+  subset(confidence >= 0.90)
+
+lista_confianza <- list(
+  reglas_conf50,
+  reglas_conf70,
+  reglas_conf90
+)
+
+tibble(
+  Soporte_minimo = 0.01,
+  Confianza_minima = c(0.50, 0.70, 0.90),
+  Numero_reglas = sapply(lista_confianza, length),
+  Diagnosticos = sapply(lista_confianza, function(r) {
+    length(intersect(
+      unique(unlist(LIST(rhs(r), decode = TRUE))),
+      atributos_dx
+    ))
+  }),
+  Tratamientos = sapply(lista_confianza, function(r) {
+    length(intersect(
+      unique(unlist(LIST(rhs(r), decode = TRUE))),
+      atributos_rec
+    ))
+  })
+) |>
+  kable(
+    caption = "Efecto de la confianza mínima sobre la minería dirigida"
+  )
+```
+
+Al aumentar la confianza mínima del 50 % al 90 %, observamos que el número de reglas únicamente se reduce un 10,80 %, debido a que gran parte de las reglas obtenidas ya presentan valores de confianza muy elevados.
+
+Aunque con las tres configuraciones conseguimos mantener los 11 diagnósticos y los 13 tratamientos, esto no significa que conservemos todas las asociaciones interesantes relacionadas con ellos. Un mismo diagnóstico o tratamiento puede estar asociado a distintos perfiles clínicos, algunos con una confianza menor.
+
+Por ello, se decide mantener por el momento un **soporte mínimo del 1 % y una confianza mínima del 50 %**. De esta forma, conservamos una mayor variedad de patrones clínicos, especialmente aquellos relacionados con patologías minoritarias, comorbilidades o contraindicaciones terapéuticas.
+
+Como aumentar la confianza tampoco soluciona el problema del elevado número de reglas, vamos a estudiar otras medidas de interés y eliminar aquellas reglas que sean redundantes.
+
+##### **Comparación de medidas de interés**
+
+Hasta ahora hemos utilizado el soporte, la confianza y el lift para analizar las reglas obtenidas. Vamos a incorporar también el leverage y la conviction para comprobar si, dependiendo de la medida utilizada, destacan unas asociaciones clínicas u otras.
+
+```{r}
+reglas_refinadas <- reglas_conf50
+
+metricas_extra <- interestMeasure(
+  reglas_refinadas,
+  measure = c("leverage", "conviction"),
+  transactions = trans_final
+)
+
+quality(reglas_refinadas)$leverage <- metricas_extra$leverage
+quality(reglas_refinadas)$conviction <- metricas_extra$conviction
+```
+
+```{r}
+reglas_refinadas |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(5) |>
+  inspect()
+```
+
+```{r}
+reglas_refinadas |>
+  sort(by = "leverage", decreasing = TRUE) |>
+  head(5) |>
+  inspect()
+```
+
+```{r}
+reglas_refinadas |>
+  sort(by = "conviction", decreasing = TRUE) |>
+  head(5) |>
+  inspect()
+```
+
+Observamos que, dependiendo de la medida utilizada para ordenar las reglas, destacan distintos tipos de asociaciones:
+
+-   **Lift:** destacan las reglas que tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, como la que combina `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated`, con un lift de 67,57 y un soporte del 1,03 %. Esto refleja una de las limitaciones del lift que hemos visto en clase: tiende a destacar asociaciones de nicho debido a la baja frecuencia del consecuente. Sin embargo, en nuestro problema esto también puede resultar ventajoso, ya que nos permite identificar recomendaciones terapéuticas poco frecuentes que podrían tener importancia clínica.
+
+-   **Leverage:** destacan asociaciones más frecuentes, como `LAB_CRP_Elevated` =\> `REC_IV_Broad_Spectrum_Antibiotics`, con un soporte del 22,92 %, un lift de 3,41 y un leverage de 0,162. Aunque su lift es mucho menor que el de las reglas anteriores, la diferencia entre la frecuencia conjunta observada y la esperada bajo independencia es mayor.
+
+-   **Conviction:** encontramos reglas como `RF_Prior_Peptic_Ulcer_GI_Bleed` =\> `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, que presentan un valor infinito (`Inf`) debido a que su confianza es del 100 %. Esto supone una limitación en nuestro conjunto de datos, ya que muchas reglas tienen esa misma confianza y, por tanto, esta medida no nos permite diferenciarlas.
+
+Por ello, decidimos no filtrar las reglas utilizando únicamente una de estas medidas. Mientras que el lift nos permite destacar patrones minoritarios, el leverage favorece asociaciones con una mayor diferencia absoluta respecto a lo esperado bajo independencia. Ambas perspectivas nos resultan interesantes para nuestro problema.
+
+##### **Eliminación de reglas redundantes**
+
+Como hemos observado anteriormente, muchas de las reglas obtenidas incorporan atributos adicionales en el antecedente sin mejorar la confianza de la regla.
+
+Para solucionar este problema, utilizaremos `is.redundant()`, que identifica aquellas reglas para las que existe otra más general con el mismo consecuente y una confianza igual o superior. De esta forma, buscamos quedarnos con reglas más sencillas sin eliminar innecesariamente asociaciones de interés.
+
+```{r}
+reglas_limpias <- reglas_refinadas |>
+  subset(!is.redundant(reglas_refinadas))
+
+tibble(
+  Extraccion = c("Antes del filtrado", "Después del filtrado"),
+  Numero_reglas = c(
+    length(reglas_refinadas),
+    length(reglas_limpias)
+  ),
+  Longitud_media = c(
+    mean(size(reglas_refinadas)),
+    mean(size(reglas_limpias))
+  )
+) |>
+  kable(
+    caption = "Efecto de la eliminación de redundancias",
+    digits = 2
+  )
+```
+
+```{r}
+cat(
+  "Reducción de reglas:",
+  round(
+    (1 - length(reglas_limpias) / length(reglas_refinadas)) * 100, 2),
+  "%\n"
+)
+```
+
+```{r}
+consecuentes_limpios <- unique(
+  unlist(LIST(rhs(reglas_limpias), decode = TRUE))
+)
+
+cat(
+  "Diagnósticos:", 
+  length(intersect(consecuentes_limpios, atributos_dx)), "\n",
+  "Tratamientos:",
+  length(intersect(consecuentes_limpios, atributos_rec)), "\n"
+)
+```
+
+Tras eliminar las reglas redundantes, observamos los siguientes cambios:
+
+-   **Número de reglas:** pasamos de **299.411** a **3.347 reglas**, lo que supone una reducción del **98,88 %**.
+-   **Longitud media:** disminuye de `7,16` a `3,96` atributos, obteniendo reglas más sencillas de interpretar.
+
+A diferencia de lo que ocurría al aumentar la confianza mínima, la eliminación de redundancias nos ha permitido reducir considerablemente el número de reglas sin perder la representación de ningún diagnóstico ni tratamiento.
+
+##### **Significación estadística**
+
+Una vez eliminadas las redundancias, vamos a comprobar si las asociaciones obtenidas son estadísticamente significativas mediante el test exacto de Fisher.
+
+Como estamos analizando 3.347 reglas, utilizaremos la corrección de Bonferroni para tener en cuenta las comparaciones múltiples.
+
+```{r}
+reglas_significativas <- reglas_limpias |>
+  subset(is.significant(
+    reglas_limpias,
+    transactions = trans_final,
+    method = "fisher",
+    alpha = 0.05,
+    adjust = "bonferroni"
+  ))
+
+cat(
+  "Reglas antes del test:", length(reglas_limpias), "\n",
+  "Reglas significativas:", length(reglas_significativas), "\n",
+  "Reglas no significativas:",
+  length(reglas_limpias) - length(reglas_significativas)
+)
+```
+
+Observamos que las 3.347 reglas son estadísticamente significativas incluso después de aplicar la corrección de Bonferroni, por lo que no es necesario eliminar ninguna regla adicional.
+
+Sin embargo, la significación estadística no implica necesariamente relevancia clínica. Además, estamos realizando el test sobre los mismos datos utilizados para extraer y seleccionar las reglas, por lo que estos resultados tienen un carácter exploratorio.
+
+```{r}
+plot(
+  reglas_limpias,
+  measure = c("support", "confidence"),
+  shading = "lift",
+  engine = "ggplot",
+  jitter = 0
+) +
+  theme_minimal() +
+  labs(
+    title = "Distribución de las reglas tras el refinamiento",
+    x = "Soporte",
+    y = "Confianza"
+  )
+```
+
+En la gráfica observamos que gran parte de las reglas se concentran en valores bajos de soporte, entre el 1 % y el 5 %, y que muchas de ellas presentan una confianza cercana al 100 %.
+
+Las reglas con mayor *lift* se encuentran en la zona de menor soporte, lo que confirma lo observado anteriormente sobre las asociaciones de nicho.
+
+En resumen, tras los distintos experimentos realizados, nos quedamos con la siguiente configuración:
+
+-   **Soporte mínimo:** 1 %.
+-   **Confianza mínima:** 50 %.
+-   **Antecedentes:** atributos observables en triaje.
+-   **Consecuentes:** diagnósticos (`DX_`) y tratamientos (`REC_`).
+-   **Filtrado de redundancias:** mediante `is.redundant()`.
+-   **Significación estadística:** test exacto de Fisher con corrección de Bonferroni y $\alpha = 0.05$.
+
+Con esta configuración hemos obtenido un conjunto final de **3.347 reglas no redundantes y estadísticamente significativas**, manteniendo los 11 diagnósticos y los 13 tratamientos como posibles consecuentes.
+
+También conservaremos las reglas anteriores al filtrado de redundancias (`reglas_refinadas`), ya que algunas de ellas podrían resultar útiles para estudiar perfiles clínicos más específicos y excepciones terapéuticas.
+
+A continuación, analizaremos las reglas obtenidas, distinguiendo entre reglas de cribado diagnóstico, decisión terapéutica y conflictos clínicos.
+
+#### 1.2.4 Interpretación clínica de las reglas
+
+Una vez refinado nuestro conjunto de reglas de asociación, vamos a distinguir entre aquellas que permiten sugerir un diagnóstico y aquellas que permiten recomendar una actuación terapéutica.
+
+Además, estudiaremos cómo la presencia de determinados síntomas o antecedentes adicionales puede modificar una recomendación terapéutica habitual.
+
+```{r}
+reglas_dx <- reglas_significativas |>
+  subset(rhs %in% atributos_dx)
+
+reglas_rec <- reglas_significativas |>
+  subset(rhs %in% atributos_rec)
+
+tibble(
+  Tipo = c("Cribado diagnóstico", "Decisión terapéutica"),
+  Numero_reglas = c(
+    length(reglas_dx),
+    length(reglas_rec)
+  )
+) |>
+  kable(caption = "Clasificación de las reglas clínicas")
+```
+
+De las 3.347 reglas obtenidas tras el refinamiento, 1.453 corresponden a \*reglas de cribado diagnóstico **y 1.894 a** reglas de decisión terapéutica\*\*.
+
+Esta separación nos permitirá analizar ambos tipos de asociaciones por separado y será útil posteriormente para construir nuestro sistema de recomendación.
+
+##### Reglas de cribado diagnóstico
+
+Estas reglas relacionan los síntomas, antecedentes, pruebas clínicas y variables numéricas escaladas con los posibles diagnósticos del paciente.
+
+Comenzamos inspeccionando las diez reglas diagnósticas con mayor *lift*.
+
+```{r}
+reglas_dx |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Entre las diez reglas diagnósticas con mayor *lift* destacan principalmente dos patologías:
+
+-   **Ictus isquémico agudo (`DX_Acute_Ischemic_Stroke`):** encontramos atributos como `SYM_Aphasia_Dysarthria`, `SYM_Sudden_Hemiparesis` y `LAB_Brain_CT_Ischemic_Sign`, que presentan individualmente una confianza del 100 % y un *lift* de 16,41.
+
+-   **Síndrome cardiorrenal (`DX_Cardiorenal_Syndrome`):** destacan las combinaciones de `LAB_Hyperkalemia_K_High` con otros atributos, como `SYM_Bilateral_Leg_Edema`, `LAB_NTproBNP_Elevated` o `SYM_Pulmonary_Crackles_Edema`, alcanzando una confianza del 100 % y un *lift* de 15,79.
+
+Resulta interesante observar cómo algunas reglas necesitan un único atributo para alcanzar una confianza elevada, mientras que otras necesitan combinar varios síntomas, antecedentes o resultados analíticos.
+
+También debemos tener en cuenta que estos dos diagnósticos son los menos frecuentes de nuestro histórico, por lo que su predominio entre las primeras reglas se explica en parte por el efecto de las asociaciones poco frecuentes del *lift*.
+
+Para visualizar las relaciones entre los atributos clínicos y los diagnósticos, representamos las reglas mediante un grafo de asociaciones.
+
+```{r}
+#| fig-width: 12
+#| fig-height: 8
+
+set.seed(2026)
+
+reglas_dx |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  plot(method = "graph", engine = "igraph")
+```
+
+En el grafo podemos distinguir dos agrupaciones de reglas, una alrededor de `DX_Acute_Ischemic_Stroke` y otra alrededor de `DX_Cardiorenal_Syndrome`.
+
+Cada círculo representa una regla de asociación, cuyo tamaño indica su soporte y cuyo color representa su *lift*. Las flechas muestran la dirección desde los atributos del antecedente hacia la regla y desde esta hacia el diagnóstico correspondiente.
+
+En el caso del síndrome cardiorrenal, podemos apreciar cómo `LAB_Hyperkalemia_K_High` es un atributo común a las cuatro reglas representadas, combinado con diferentes evidencias clínicas para sugerir el mismo diagnóstico.
+
+Esta representación nos permite identificar visualmente los atributos compartidos entre distintas reglas y las diferentes combinaciones de evidencia que conducen a un mismo diagnóstico.
+
+##### Reglas de decisión terapéutica
+
+En este caso, buscamos asociaciones que relacionen la evidencia disponible en triaje con las recomendaciones terapéuticas (`REC_`) registradas en nuestro histórico.
+
+Comenzamos inspeccionando las diez reglas terapéuticas con mayor *lift*.
+
+```{r}
+reglas_rec |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+En este caso, las diez reglas con mayor *lift* tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, todas ellas con una confianza del 100 % y un *lift* de 67,57.
+
+Destacan las combinaciones de atributos como `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` y `SYM_Orthopnea_Paroxysmal` con otros indicadores clínicos, como el lactato elevado o la alteración del estado mental.
+
+Entre estas reglas destaca especialmente la combinación de `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`, que presenta el mayor soporte de las diez reglas (1,48 %), abarcando los 111 pacientes para los que se registró esta recomendación terapéutica.
+
+Dado que al ordenar por *lift* únicamente obtenemos reglas relacionadas con una recomendación terapéutica minoritaria, inspeccionamos también las reglas con mayor *leverage* para observar asociaciones con una mayor presencia en nuestro conjunto de datos.
+
+```{r}
+reglas_rec |>
+  sort(by = "leverage", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Al ordenar las reglas por *leverage*, encontramos otras recomendaciones terapéuticas que no aparecían entre las reglas ordenadas por *lift*:
+
+-   **`REC_IV_Broad_Spectrum_Antibiotics`:** destaca su asociación con `LAB_CRP_Elevated`, con un soporte del 22,92 % y una confianza del 78,21 %. También encontramos otros atributos, como `SYM_Chills_Rigors` y `LAB_Procalcitonin_High`, que alcanzan una confianza del 100 % dentro de nuestro histórico.
+
+-   **`REC_IV_Furosemide_Oxygen`:** destacan las combinaciones de `SYM_Dyspnea` con `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` o `SYM_Orthopnea_Paroxysmal`, todas ellas con un soporte del 16,97 % y una confianza del 100 %.
+
+De esta forma, conseguimos complementar las asociaciones minoritarias obtenidas al ordenar por *lift* con otras que tienen una mayor presencia en nuestro conjunto de datos.
+
+Representamos también estas asociaciones mediante un grafo para visualizar los atributos relacionados con cada recomendación terapéutica.
+
+```{r}
+#| fig-width: 12
+#| fig-height: 8
+
+set.seed(2026)
+
+reglas_rec |>
+  sort(by = "lift", decreasing = TRUE) |>
+  head(10) |>
+  plot(method = "graph", engine = "igraph")
+```
+
+A diferencia del grafo de las reglas diagnósticas, en este caso todas las asociaciones representadas se concentran alrededor de una única recomendación terapéutica.
+
+Como todas las reglas tienen el mismo *lift*, la principal diferencia visual entre ellas es el tamaño de los círculos, que representa su soporte.
+
+También podemos observar cómo distintas combinaciones de síntomas y resultados analíticos conducen a una misma recomendación terapéutica dentro de nuestro histórico.
+
+##### Excepciones y conflictos clínicos
+
+Hasta ahora hemos estudiado las reglas que relacionan la evidencia observable con distintas recomendaciones terapéuticas. Sin embargo, pueden existir situaciones en las que un tratamiento habitual no sea adecuado debido a la presencia de otros síntomas o antecedentes.
+
+Para estudiar estos casos, vamos a comparar la confianza de una recomendación terapéutica antes y después de añadir un atributo al antecedente de la regla.
+
+Creamos una función que nos permita calcular el soporte, la confianza y el número de pacientes asociados a una determinada regla.
+
+```{r}
+evaluar_regla <- function(antecedente, consecuente) {
+
+  pacientes_X <- rowSums(
+    mat_final[, antecedente, drop = FALSE]
+  ) == length(antecedente)
+
+  pacientes_XY <- pacientes_X &
+    (mat_final[, consecuente] == 1)
+
+  tibble(
+    Antecedente = paste(antecedente, collapse = " + "),
+    Consecuente = consecuente,
+    Pacientes_antecedente = sum(pacientes_X),
+    Pacientes_regla = sum(pacientes_XY),
+    Soporte = mean(pacientes_XY),
+    Confianza = sum(pacientes_XY) / sum(pacientes_X)
+  )
+}
+```
+
+**Caso 1: Anticoagulación y hemorragia activa**
+
+Partimos de dos atributos relacionados con la embolia pulmonar, `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest_Pain`, y estudiamos cómo cambia la recomendación terapéutica al añadir `SYM_Active_GI_Bleeding_Melena`.
+
+```{r}
+antecedente <- c(
+  "LAB_D_Dimer_Positive",
+  "SYM_Pleuritic_Chest_Pain"
+)
+
+antecedente_excepcion <- c(
+  antecedente,
+  "SYM_Active_GI_Bleeding_Melena"
+)
+
+rec_habitual <- "REC_CT_Angiogram_Anticoagulation"
+rec_alternativa <- "REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy"
+
+conflicto_anticoagulacion <- bind_rows(
+  evaluar_regla(antecedente, rec_habitual),
+  evaluar_regla(antecedente, rec_alternativa),
+  evaluar_regla(antecedente_excepcion, rec_habitual),
+  evaluar_regla(antecedente_excepcion, rec_alternativa)
+)
+
+conflicto_anticoagulacion |>
+  kable(
+    caption = "Efecto de la hemorragia activa sobre la recomendación terapéutica",
+    digits = 4
+  )
+```
+
+De los 602 pacientes que presentan `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest_Pain`, en 522 se recomienda `REC_CT_Angiogram_Anticoagulation`, lo que supone una confianza del 86,71 %.
+
+Sin embargo, al añadir `SYM_Active_GI_Bleeding_Melena` al antecedente, observamos que:
+
+-   La confianza de `REC_CT_Angiogram_Anticoagulation` disminuye del **86,71 % al 0 %**.
+-   La confianza de `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aumenta del **13,29 % al 100 %**.
+
+Por tanto, la presencia de una hemorragia activa cambia completamente la recomendación terapéutica en los 80 pacientes que presentan esta combinación de atributos.
+
+**Caso 2: Administración de fluidos y edema pulmonar**
+
+En este segundo caso, partimos de los atributos `SYM_Chills_Rigors` y `SYM_Altered_Mental_Status`, y analizamos cómo cambia la recomendación terapéutica al añadir `SYM_Pulmonary_Crackles_Edema`.
+
+```{r}
+antecedente <- c(
+  "SYM_Chills_Rigors",
+  "SYM_Altered_Mental_Status"
+)
+
+antecedente_excepcion <- c(
+  antecedente,
+  "SYM_Pulmonary_Crackles_Edema"
+)
+
+rec_habitual <- "REC_ICU_Norepinephrine_Fluids"
+rec_alternativa <- "REC_Restrict_Fluids_Early_Vasopressors"
+
+conflicto_fluidos <- bind_rows(
+  evaluar_regla(antecedente, rec_habitual),
+  evaluar_regla(antecedente, rec_alternativa),
+  evaluar_regla(antecedente_excepcion, rec_habitual),
+  evaluar_regla(antecedente_excepcion, rec_alternativa)
+)
+
+conflicto_fluidos |>
+  kable(
+    caption = "Efecto del edema pulmonar sobre la recomendación terapéutica",
+    digits = 4
+  )
+```
+
+En este segundo caso observamos un comportamiento similar. De los 551 pacientes que presentan `SYM_Chills_Rigors` y `SYM_Altered_Mental_Status`, en 460 se recomienda `REC_ICU_Norepinephrine_Fluids`.
+
+Al añadir `SYM_Pulmonary_Crackles_Edema` al antecedente:
+
+-   La confianza de `REC_ICU_Norepinephrine_Fluids` disminuye del **83,48 % al 0 %**.
+-   La confianza de `REC_Restrict_Fluids_Early_Vasopressors` aumenta del **16,52 % al 100 %**.
+
+De nuevo, comprobamos cómo un atributo adicional modifica la recomendación terapéutica habitual, en este caso sobre un grupo de 91 pacientes.
+
+```{r}
+datos_conflictos <- bind_rows(
+  conflicto_anticoagulacion |>
+    mutate(
+      Caso = "Hemorragia activa",
+      Tratamiento = rep(c("Anticoagulación",
+                          "Evitar anticoagulación"), 2)
+    ),
+  conflicto_fluidos |>
+    mutate(
+      Caso = "Edema pulmonar",
+      Tratamiento = rep(c("Administración de fluidos",
+                          "Restricción de fluidos"), 2)
+    )
+) |>
+  mutate(
+    Perfil = rep(
+      c("Antecedente inicial", "Con atributo adicional"),
+      each = 2,
+      times = 2
+    )
+  )
+
+ggplot(datos_conflictos,
+       aes(x = Tratamiento, y = Confianza, fill = Perfil)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7) +
+  geom_text(
+    aes(label = sprintf("%.2f%%", Confianza * 100)),
+    position = position_dodge(width = 0.8),
+    vjust = -0.5,
+    size = 3.5
+  ) +
+  facet_wrap(~ Caso, scales = "free_x") +
+  scale_y_continuous(
+    labels = scales::label_percent(),
+    limits = c(0, 1.12)
+  ) +
+  scale_fill_manual(values = c("#94A3B8", "#3B82F6")) +
+  labs(
+    title = "Efecto de los atributos adicionales sobre la recomendación",
+    x = NULL,
+    y = "Confianza",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+Estos ejemplos nos permiten anticipar un problema que tendremos al construir nuestro recomendador. Por ejemplo, un paciente que presenta `LAB_D_Dimer_Positive`, `SYM_Pleuritic_Chest_Pain` y `SYM_Active_GI_Bleeding_Melena` cumple tanto el antecedente de la regla que recomienda anticoagular como el de la regla que recomienda evitar la anticoagulación.
+
+Si el sistema devuelve todos los consecuentes de las reglas que cumple el paciente, obtendríamos dos recomendaciones contradictorias. Por ello, tendremos que incorporar algún mecanismo que permita detectar estos conflictos.
+
+Además, las reglas de excepción de ambos casos presentan soportes del 1,07 % y del 1,21 %, respectivamente, lo que justifica haber reducido el soporte mínimo al 1 %, ya que con un soporte del 5 % no habríamos podido extraerlas.
 
 ## 2. Cuestión de investigación
 
@@ -434,14 +1311,63 @@ La IA me mostró distitnas formas de hacerlo y que se está pidiendo exactamente
 
 Me devolvió los rangos que he usado finalmente para discretizar las variables.
 
+#### 4.1.2 Histórico de las reglas de asociación
+
+En este apartado, el uso de la IA se ha centrado principalmente en el análisis y la interpretación de los resultados, ya que tanto la teoría como la mayor parte del código los domino al haberlos trabajado previamente en clase.
+
+A diferencia del apartado de preparación de datos, donde la IA me ayudó considerablemente en la implementación del código, en esta fase su ayuda a nivel de programación ha sido más puntual, principalmente para elaborar algunas gráficas y funciones.
+
+También he utilizado la IA para contrastar mis interpretaciones y resolver dudas concretas.
+
+- **Prompt: Mi solución a el problema de los NA crees que es correcta? Que otras alternativas ves que no he tenido en cuent?**
+
+La IA me explicó que, con el escalado realizado, no podemos distinguir entre una prueba no realizada y una prueba cuyo resultado no activa ninguna alerta. Me propuso distintas alternativas, como mantener las etiquetas de normalidad o crear una matriz auxiliar de disponibilidad de las pruebas. Por el momento he decidido mantener el escalado realizado y tener en cuenta esta limitación cuando desarrolle el recomendador.
+
+- **Prompt: como me recomiendas organizar los apartados y subapartados de la parte de arules, he pensado en: analisis de frecuenacias, reglas iniciales, reglas refinadas, interpretacion resultados (sacar el lift,etc)**
+
+La IA me propuso mantener los 4 apartados pero cambiarles el nombre y dividirlo en subapartados.
+
+
+- **Prompt: No pondria una longitud maxima de 4 atributos en la primera extracción, qué piensas?**
+
+Inicialmente, la IA propuso limitar la longitud máxima de las reglas mediante `maxlen = 4`. Decidí no establecer esta restricción explícitamente para comprobar primero qué resultados obteníamos con una extracción básica.
+
+- **Prompt: a que se refiere exactamente el enunciado cuando pide relacionar la evidencia observable con los diagnósticos y tratamientos?**
+
+La IA me explicó la necesidad de distinguir entre los atributos disponibles en triaje y aquellos que queremos predecir. A partir de ello usé `appearance` para restringir los antecedentes y consecuentes de las reglas.
+
+- **Prompt: a que se refiere el enunciado con las excepciones o conflictos clínicos? explicamelo con ejemplos**
+
+La IA me ayudó a entender cómo al añadir un atributo al antecedente puede modificar una recomendación terapéutica. Desarrollamos dos experimentos relacionados con la hemorragia activa y el edema pulmonar, cuyos resultados servirán para diseñar el sistema de recomendación.
+
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
 -   La IA propuso tratar los datos ausentes asignando una etiqueta del estilo `Troponina_NA = TRUE`, que indica si el valor es `NA`, pero esto generaría muchas reglas sin valor ya que es muy común tener ciertos valores como `NA`.
 
 -   Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
 
+- En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo. 
+
+- Al discutir los resultados, la IA sugirió centrarnos en representar las reglas con mayor lift argumentando que era la métrica más relevante. El problema es que no detectaba que ese lift estaba disparado simplemente porque las reglas tenían un soporte muy bajo, es decir, correspondían a casos muy poco frecuentes.
+
+- Al pedir a la IA que me ayude a organizar el documento tendía a fragmentar demasiado los apartados, por lo que simplemente se limitó a ayudarme a nombrarlos.
+
 ### 4.3 Aportación personal y dirección incremental
 
 -   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar vairas etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
 
 -   Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
+
+- El código ha sido escrito la gran parte por mí, la forma de programar de la IA es bastante distinta a la vista en clase, por lo que he preferido entender bien el código.
+
+- La IA proponía restringir mucho desde el principio la búsqueda de reglas con Apriori, pero preferí observar primero cómo se comportaba el algoritmo y detectar sus limitaciones antes de aplicar filtros adicionales. Aunque este enfoque alargó bastante el proceso, permitió obtener resultados mucho mejor justificados y más significativos.
+
+- Además de estudiar distintos valores de soporte, decidí analizar el efecto de modificar la confianza mínima. Los resultados mostraron que aumentar la confianza del 50 % al 90 % apenas reducía el número de reglas en comparación con la eliminación de redundancias.
+
+- Decidí darle más importancia a medidas de interés como el leverage en vez que al lift o la confianza para llegar a las conclusiones obtenidas, esto porque tuve en cuenta que el lift se dejaba influenciar mucho por reglas poco frecuentes o de "nicho".
+
+- En general la organización del apartado de reglas de asociación, y el código han sido dirigidos y escritos por mí, también la interpretación de las medidas de interés.
+
+
+
+
