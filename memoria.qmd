@@ -2124,9 +2124,16 @@ Para facilitar su estudio, extraeremos distintos subretículos. La selección de
 
 ##### Identificación e interpretación de fenotipos puros
 
-Comenzamos estudiando `DX_Pulmonary_Embolism`, ya que durante el análisis de las reglas de asociación encontramos dos recomendaciones terapéuticas diferentes para esta patología, dependiendo de la presencia de una hemorragia activa.
+Comenzamos estudiando `DX_Pulmonary_Embolism`, ya que durante el análisis de las reglas de asociación encontramos dos recomendaciones terapéuticas diferentes para esta patología:
 
-Extraemos el subretículo generado por este diagnóstico y las dos recomendaciones terapéuticas relacionadas con el conflicto de la anticoagulación.
+- `REC_CT_Angiogram_Anticoagulation`, con una confianza del 86,71 % cuando partíamos de los atributos `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest_Pain`.
+- `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, cuya confianza aumentaba al 100 % al incorporar `SYM_Active_GI_Bleeding_Melena` al antecedente.
+
+Hemos elegido comenzar por este caso porque nos permite estudiar cómo pacientes con una misma patología pueden presentar necesidades terapéuticas diferentes en función de sus características clínicas.
+
+Mientras que con las reglas de asociación estudiamos cómo cambiaba la confianza de ambas recomendaciones, ahora queremos observar cómo se organizan estos grupos de pacientes dentro del retículo de conceptos y comprobar si estamos ante un fenotipo puro.
+
+Para ello, extraemos el subretículo generado por este diagnóstico y las dos recomendaciones terapéuticas.
 
 ```{r}
 c_embolia <- fc_dx_rec$att_concept(
@@ -2158,17 +2165,234 @@ cat("Número de conceptos del subretículo:",
 sub_embolia$plot(mode = "attributes")
 ```
 
+En el subretículo podemos distinguir dos conceptos más específicos a partir de `DX_Pulmonary_Embolism`, diferenciados por sus recomendaciones terapéuticas: `REC_CT_Angiogram_Anticoagulation` y `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+
+Esto nos permite visualizar desde la perspectiva de FCA el conflicto clínico que habíamos estudiado anteriormente mediante las reglas de asociación.
+
+Para comprobar si estamos ante un **fenotipo puro**, recuperamos los pacientes que presentan `DX_Pulmonary_Embolism` del contexto original y analizamos cuántos diagnósticos (DX) presenta cada uno de ellos.
+
+```{r}
+pacientes_embolia <- mat_final[
+  mat_final[, "DX_Pulmonary_Embolism"] == 1,
+  , drop = FALSE
+]
+
+numero_diagnosticos <- rowSums(
+  pacientes_embolia[, atributos_dx, drop = FALSE]
+)
+
+tibble(
+  Numero_diagnosticos = numero_diagnosticos
+) |>
+  count(Numero_diagnosticos) |>
+  kable(caption = "Número de diagnósticos de los pacientes con embolia pulmonar")
+```
+
+Comprobamos que los 602 pacientes que presentan `DX_Pulmonary_Embolism` no tienen ningún otro diagnóstico registrado. Por tanto, podemos identificar este grupo como un **fenotipo puro**. Sin embargo, como hemos observado en el subretículo, dentro de este mismo fenotipo podemos distinguir dos perfiles en función de la **recomendación terapéutica**.
+
+Para comprender qué características clínicas diferencian ambos perfiles, calculamos el **cierre** de cada combinación de diagnóstico y tratamiento sobre el contexto original.
+
+```{r}
+F <- Set$new(attributes = fc_final$attributes)
+
+F$assign(
+  DX_Pulmonary_Embolism = 1,
+  REC_CT_Angiogram_Anticoagulation = 1
+)
+
+F_prime <- fc_final$extent(F)
+F_double_prime <- fc_final$intent(F_prime)
+
+cat("Número de pacientes:", sum(F_prime$get_vector()), "\n\n")
+print(F_double_prime)
+```
+
+```{r}
+H <- Set$new(attributes = fc_final$attributes)
+
+H$assign(
+  DX_Pulmonary_Embolism = 1,
+  REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy = 1
+)
+
+H_prime <- fc_final$extent(H)
+H_double_prime <- fc_final$intent(H_prime)
+
+cat("Número de pacientes:", sum(H_prime$get_vector()), "\n\n")
+print(H_double_prime)
+```
+Observamos que ambos perfiles comparten el mismo diagnóstico y varios rasgos clínicos, como `SpO2_pct <= 91`, `SYM_Dyspnea`, `SYM_Pleuritic_Chest_Pain` y `LAB_D_Dimer_Positive`.
+
+Sin embargo, en el grupo de 80 pacientes para los que se recomienda `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aparecen dos atributos adicionales en su intención:
+
+- `SYM_Active_GI_Bleeding_Melena`.
+- `LAB_Severe_Thrombocytopenia`.
+
+Ambos atributos están relacionados con el riesgo hemorrágico, lo que ayuda a interpretar las diferencias entre las recomendaciones terapéuticas registradas en nuestro histórico.
+
+Por tanto, hemos identificado un **fenotipo puro con dos variantes terapéuticas**, demostrando que pacientes con un **mismo diagnóstico** pueden presentar diferentes necesidades terapéuticas en función de sus características clínicas.
+
+##### Identificación e interpretación de fenotipos híbridos
+
+A diferencia de los fenotipos puros, en este caso buscamos grupos de pacientes que presentan simultáneamente varias patologías.
+
+**Caso 1: `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`**
+
+Hemos elegido comenzar por este fenotipo híbrido porque ya encontramos una relación interesante durante el estudio de los conflictos clínicos del apartado 1.2.4. Al incorporar `SYM_Pulmonary_Crackles_Edema` al antecedente, la confianza de `REC_ICU_Norepinephrine_Fluids` disminuía del 83,48 % al 0 %, mientras que la de `REC_Restrict_Fluids_Early_Vasopressors` aumentaba del 16,52 % al 100 %.
+
+Además, en el apartado 1.3.1, mediante los operadores de Galois, identificamos un grupo de 111 pacientes que presentaban simultáneamente `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`.
+
+Por ello, resulta interesante estudiar cómo se organizan ambas patologías dentro del retículo de conceptos y comparar las recomendaciones terapéuticas registradas cuando aparecen por separado y cuando coexisten.
+
+```{r}
+c_shock <- fc_dx_rec$att_concept(
+  "DX_Septic_Shock"
+)
+
+c_insuficiencia <- fc_dx_rec$att_concept(
+  "DX_Decompensated_Heart_Failure"
+)
+
+c_fluidos <- fc_dx_rec$att_concept(
+  "REC_ICU_Norepinephrine_Fluids"
+)
+
+c_restringir_fluidos <- fc_dx_rec$att_concept(
+  "REC_Restrict_Fluids_Early_Vasopressors"
+)
+
+c_furosemida <- fc_dx_rec$att_concept(
+  "REC_IV_Furosemide_Oxygen"
+)
+
+sub_shock_insuficiencia <- fc_dx_rec$concepts$sublattice(
+  c_shock,
+  c_insuficiencia,
+  c_fluidos,
+  c_restringir_fluidos,
+  c_furosemida
+)
+
+cat("Número de conceptos del subretículo:",
+    sub_shock_insuficiencia$size(), "\n")
+```
+```{r}
+#| fig-width: 14
+#| fig-height: 9
+
+sub_shock_insuficiencia$plot(mode = "attributes")
+```
+
+En el subretículo podemos observar cómo los conceptos asociados a `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure` convergen en un concepto más específico que contiene ambos diagnósticos.Este concepto representa un **fenotipo híbrido**, ya que combina dos patologías en un mismo grupo de pacientes.
+
+Además, observamos que este fenotipo no se limita a combinar las recomendaciones terapéuticas de ambas patologías, sino que presenta una recomendación diferente: `REC_Restrict_Fluids_Early_Vasopressors`, manteniendo también `REC_IV_Broad_Spectrum_Antibiotics`.
+
+Para profundizar en la interpretación clínica de este fenotipo híbrido, calculamos el cierre de ambos diagnósticos sobre el contexto original. De esta forma, podemos recuperar los síntomas, factores de riesgo y resultados analíticos que comparten estos pacientes y que no aparecen representados en el subretículo.
+
+```{r}
+I <- Set$new(attributes = fc_final$attributes)
+
+I$assign(
+  DX_Septic_Shock = 1,
+  DX_Decompensated_Heart_Failure = 1
+)
+
+I_prime <- fc_final$extent(I)
+I_double_prime <- fc_final$intent(I_prime)
+
+cat("Número de pacientes:", sum(I_prime$get_vector()), "\n\n")
+print(I_double_prime)
+```
+En el cierre obtenido podemos distinguir características clínicas asociadas a ambas patologías. Por un lado, encontramos atributos como `Systolic_BP_mmHg is Hypotension`, `Lactate_mmol_L >= 2` y `LAB_Procalcitonin_High`, relacionados con el shock séptico. Por otro lado, aparecen `SYM_Orthopnea_Paroxysmal`, `SYM_Pulmonary_Crackles_Edema` y `LAB_NTproBNP_Elevated`, relacionados con la insuficiencia cardíaca.
+
+La presencia simultánea de problemas circulatorios y acumulación de líquido en los pulmones nos ayuda a entender por qué estos 111 pacientes tienen una recomendación terapéutica diferente, basada en limitar la administración de fluidos y utilizar vasopresores de forma temprana `(REC_Restrict_Fluids_Early_Vasopressors)`.
+
+Por tanto, hemos identificado un **fenotipo híbrido** en el que la coexistencia de dos patologías da lugar a un perfil clínico y terapéutico diferenciado.
+
+**Caso 2: Síndrome cardiorrenal**
+
+Hemos elegido este segundo caso porque, al representar el retículo de diagnósticos al comienzo de este apartado, observamos una relación entre `DX_Cardiorenal_Syndrome`, `DX_Acute_Kidney_Injury` y `DX_Decompensated_Heart_Failure`.
+
+Para ello, extraemos el subretículo generado por estos tres diagnósticos.
+
+```{r}
+c_cardiorrenal <- fc_dx_rec$att_concept(
+  "DX_Cardiorenal_Syndrome"
+)
+
+c_renal <- fc_dx_rec$att_concept(
+  "DX_Acute_Kidney_Injury"
+)
+
+c_cardiaca <- fc_dx_rec$att_concept(
+  "DX_Decompensated_Heart_Failure"
+)
+
+sub_cardiorrenal <- fc_dx_rec$concepts$sublattice(
+  c_cardiorrenal,
+  c_renal,
+  c_cardiaca
+)
+
+cat("Número de conceptos del subretículo:",
+    sub_cardiorrenal$size(), "\n")
+```
+
+```{r}
+#| fig-width: 12
+#| fig-height: 8
+
+sub_cardiorrenal$plot(mode = "attributes")
+```
+
+En el subretículo observamos cómo `DX_Acute_Kidney_Injury` y `DX_Decompensated_Heart_Failure` convergen en un primer fenotipo híbrido. A partir de este aparece un concepto más específico que incorpora `DX_Cardiorenal_Syndrome`, junto con las recomendaciones `REC_Nephrology_Dialysis_Assessment` y `REC_IV_Furosemide_Oxygen`.
+
+Este ejemplo resulta interesante porque nos permite observar cómo el retículo organiza los fenotipos híbridos en diferentes niveles de especificidad, pasando de la coexistencia de dos patologías a un perfil clínico más concreto.
+
+Para estudiar las características clínicas de este perfil, calculamos el cierre de `DX_Cardiorenal_Syndrome` sobre el contexto original.
+
+```{r}
+J <- Set$new(attributes = fc_final$attributes)
+
+J$assign(
+  DX_Cardiorenal_Syndrome = 1
+)
+
+J_prime <- fc_final$extent(J)
+J_double_prime <- fc_final$intent(J_prime)
+
+cat("Número de pacientes:", sum(J_prime$get_vector()), "\n\n")
+print(J_double_prime)
+```
+Comprobamos que los 475 pacientes con `DX_Cardiorenal_Syndrome` presentan también `DX_Acute_Kidney_Injury` y `DX_Decompensated_Heart_Failure`, confirmando que estamos ante un **fenotipo híbrido**.
+
+Entre las características clínicas compartidas encontramos atributos relacionados con **problemas renales**, como `Creatinine_mg_dL >= 1.5` y `SYM_Oliguria_Anuria`, y otros relacionados con **problemas cardíacos**, como `SYM_Pulmonary_Crackles_Edema`, `SYM_Bilateral_Leg_Edema` y `LAB_NTproBNP_Elevated`.
+
+A diferencia del fenotipo híbrido anterior, en el que aparecía una recomendación terapéutica específica, en este caso observamos una combinación de recomendaciones dirigidas a tratar ambas alteraciones: `REC_Nephrology_Dialysis_Assessment` y `REC_IV_Furosemide_Oxygen`.
+
+Además, resulta interesante que, partiendo de un único diagnóstico, hayamos podido recuperar las otras dos patologías mediante el cálculo de su cierre.
+
+En definitiva, mediante FCA hemos podido identificar e interpretar tanto **fenotipos puros como híbridos**, observando tres situaciones diferentes:
+
+- Una misma patología con diferentes recomendaciones terapéuticas (embolia pulmonar).
+- La coexistencia de patologías asociada a una recomendación terapéutica específica (shock séptico e insuficiencia cardíaca).
+- La coexistencia de patologías asociada a una combinación de recomendaciones terapéuticas (síndrome cardiorrenal).
+
+La utilización de subretículos nos ha permitido identificar estos perfiles de forma más sencilla, mientras que el cálculo de los cierres sobre el contexto original nos ha permitido recuperar sus características clínicas sin perder información.
+
+Estos patrones nos resultarán de utilidad para el posterior desarrollo del sistema de recomendación.
+
 ## 2. Cuestión de investigación
 
 ## 3. Aplicación interactiva Shiny y despliegue
 
 ## 4. Bitácora y auditoría crítica del uso de la IA
 
-La inteligencia artificial ha tenido un papel relevante en la estructuración, organización y maquetación del documento. La estrategia seguida consistió en realizar primero todos los experimentos y redactar un borrador inicial, y una vez asentadas las ideas, y con el apoyo de la IA, se depuraron tanto el texto como el código en la memoria para evitar alargarla en exceso. Esto ha dado lugar a una división en apartados y subapartados que facilita el seguimiento del código y de las explicaciones, permitiendo mantener siempre el hilo conductor de cada fase y su objetivo final.
+La inteligencia artificial ha tenido un papel relevante en la estructuración, organización y maquetación del documento. La estrategia seguida ha consistido en realizar primero los experimentos y redactar un borrador inicial. Una vez asentadas las ideas, y con el apoyo de la IA, he ido depurando tanto el texto como el código para evitar alargar la memoria en exceso. Esto me ha permitido organizar el documento en apartados y subapartados que facilitan el seguimiento del código y de las explicaciones, manteniendo el hilo conductor y el objetivo de cada fase.
+
+Por otra parte, uno de los principales usos de la IA durante el proyecto ha sido ayudarme a comprender y relacionar los diagnósticos, las recomendaciones terapéuticas, los síntomas y los resultados de las pruebas clínicas. Al no tener conocimientos previos de medicina, en muchas ocasiones he necesitado recurrir a la IA para entender el significado de los resultados obtenidos y poder interpretarlos. 
 
 ### 4.1 Histórico trazable de prompts e iteraciones
-
-No se incluyen en este histórico los prompts dedicados exclusivamente al formato visual y la maquetación del documento, donde la IA sirvió simplemente para mantener una estructura ordenada y una presentación clara.
 
 #### 4.1.1 Histórico de la preparación de datos
 
@@ -2222,7 +2446,9 @@ La IA me ayudó a entender cómo al añadir un atributo al antecedente puede mod
 
 #### 4.1.3 Histórico de análisis Formal de Conceptos
 
-Similar al apartado anterior, tengo dominio en este tema, por lo que el papel de la IA se ha reducido a estilizar tablas, ayudarme con la redacción de conclusiones y tareas secundarias, su rol ha sido principalmente el de explicarme conceptos que no entendía.
+Similar al apartado anterior, tengo dominio en este tema, por lo que el papel de la IA se ha reducido a estilizar tablas, ayudarme con la redacción de conclusiones y tareas secundarias, su rol ha sido principalmente el de explicarme conceptos que no entendía. 
+
+En los apartados de identificación de fenotipos puros e híbridos la IA ha ayudado mucho, tanto a identificar los fenotipos como en la explicación de los diagnósticos y resultados.
 
 - **Prompt: "Construye el contexto formal clínico y utilízalo para descubrir conceptos formales (clústeres exactos de pacientes y rasgos) e implicaciones", me piden esto en el enunciado a que se refiere con clsutere exactos de pacientes y rasgos?**
 
@@ -2235,6 +2461,19 @@ La IA me explicó como usar el comando `system.time` y como integrarlo en el có
 - **Prompt: Me piden que haga esto, "partición por unidades clínicas o niveles de triaje, o selección de subcontextos", que se refiere exactamente, dame ejemplos**
 
 Me ha mostrado ejemplos de una partición por unidades clínicas, triajes o subcontextos. Esto me ha ayudado a organizar los siguientes apartados.
+
+- **Prompt: que es un fenotipo puro y uno híbrido? dame ejemplos**
+
+La IA me explicó la diferencia entre ambos tipos de fenotipos, junto a algunos ejemplos.
+
+- **Prompt: de los resultados que has visto, destacarias algunos? Yo he visto que este del apartado de reglas de asociacion: DX_Pulmonary_Embolism. Seria puro no?**
+
+Me confirmó y justificó que si era un fenotipo puro, a partir de esto exploré este fenotipo en el apartado de fenotipos puros.
+
+- **Prompt: teengo estos resultados: ... (demasiado largo), quiero que me hagas un tabla en R usando tibble donde la información este bien organizada y la tabla sea estetica**
+    - **Prompt: hazla menos compleja, solo quiero los resultados relevantes**
+    - **Prompt: que hace "across"?**
+Tras un par de depuraciones conseguí la tabla que tenía en mente.
 
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
@@ -2249,6 +2488,8 @@ Me ha mostrado ejemplos de una partición por unidades clínicas, triajes o subc
 - Al pedir a la IA que me ayude a organizar el documento tendía a fragmentar demasiado los apartados, por lo que simplemente se limitó a ayudarme a nombrarlos.
 
 - En el apartado de `Estudio de escalabilidad y tratabilidad computacional` dentro de la sección de FCA, me hacía falta realizar varios experimentos para comparar el tiempo de ejecución, le pedí a la IA el código ya que esto no lo había hecho antes, pero el código que me daba era extremadamente largo, y complejo. Por mucho que le explicase que el código que me estaba dando estaba hecho para conceptos formales muchos más grandes que el mio, seguía complicando el código de una forma u otra, al final le pedí solo el comando para medir tiempo en R, e hice todo el resto solo, obteniendo los resultados que quería.
+
+- En la construcción de tablas muchas veces la IA complica demasiado las tablas, mi intención es obtener tablas cortas, y faciles de entender, pero la IA tiende a dar tablas complejas y con mucha información, al final le pido una explicación de los comandos y termino depurando manualmente las tablas.
 
 ### 4.3 Aportación personal y dirección incremental
 
@@ -2267,3 +2508,9 @@ Me ha mostrado ejemplos de una partición por unidades clínicas, triajes o subc
 - En general la organización del apartado de reglas de asociación, y el código han sido dirigidos y escritos por mí, también la interpretación de las medidas de interés.
 
 - En FCA he dirigido los experimentos para seleccionar el contexto sobre el que se va a trabajar, he comprobado los tiempos, conceptos, implicaciones, objetos, etc. Y con esa información he tomado todas las decisiones de la sección.
+
+- Para el fenotipado clínico decidí limitar el número de ejemplos y estudiar en profundidad aquellos que aportaban información diferente. Finalmente, analizamos un fenotipo puro con dos variantes terapéuticas y dos fenotipos híbridos con distintas relaciones entre diagnósticos y tratamientos.
+
+- Decidí eliminar algunas tablas propuestas por la IA durante el análisis de los subretículos, ya que repetían información que podía interpretarse directamente en las gráficas. Preferí centrarme en recuperar las características clínicas de cada fenotipo mediante los operadores de Galois.
+
+
