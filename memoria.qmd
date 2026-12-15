@@ -27,9 +27,9 @@ execute:
 
 Antes de extraer patrones probabilísticos o construir retículos de conceptos, el primer paso consiste en realizar una auditoría exploratoria sobre las tres fuentes de datos disponibles:
 
--   `clinical_episodes_wide.csv`
--   `clinical_transactions_long.csv`
--   `clinical_new_patients_triage.csv`
+- `clinical_episodes_wide.csv`
+- `clinical_transactions_long.csv`
+- `clinical_new_patients_triage.csv`
 
 El objetivo es comprender su estructura, verificar la coherencia entre el formato tabular y el transaccional, detectar posibles duplicidades o valores fisiológicamente anómalos y analizar el patrón de valores ausentes (`NA`), sentando así una base sólida para el posterior preprocesado y escalado conceptual.
 
@@ -78,11 +78,11 @@ audit_summary |>
 
 De esta tabla se pueden extraer algunas conclusiones interesantes:
 
--   **clinical_episodes_wide.csv**: No hay pacientos o filas repetidas.
+- **clinical_episodes_wide.csv**: No hay pacientos o filas repetidas.
 
--   **clinical_transactions_long.csv**: Tiene 79.752 filas repartidas entre esos mismos 7.500 pacientes. Lo más importante es que hay **449 filas duplicadas exactas**. Esto significa que al volcar los datos del hospital, a varios pacientes se les registró dos veces exactamente el mismo síntoma o prueba.
+- **clinical_transactions_long.csv**: Tiene 79.752 filas repartidas entre esos mismos 7.500 pacientes. Lo más importante es que hay **449 filas duplicadas exactas**. Esto significa que al volcar los datos del hospital, a varios pacientes se les registró dos veces exactamente el mismo síntoma o prueba.
 
--   **clinical_new_patients_triage.csv**: Hay 15 filas para 15 personas distintas sin duplicados, todo normal.
+- **clinical_new_patients_triage.csv**: Hay 15 filas para 15 personas distintas sin duplicados, todo normal.
 
 ```{r}
 # valores ausentes (NA) y rangos numéricos en las 10 variables continuas
@@ -110,16 +110,16 @@ kable_styling(bootstrap_options = c("striped", "hover", "condensed"), full_width
 
 La tabla anterior radiografía las 10 variables numéricas tanto en el histórico (wide) como en los nuevos casos (triage), las que se extraen directamente son las siguientes:
 
--   **Los valores numéricos son fisiológicamente válidos**: Si miras los mínimos y máximos `(Min_Wide, Max_Wide, Min_Triage, Max_Triage)`, todos los números son compatibles con pacientes reales en urgencias:
-    -   Edad entre 18 y 96 años
-    -   Tensión sistólica entre 68 mmHg - 216 mmHg.
-    -   Frecuencia cardíaca entre 44 y 161 lpm
-    -   saturación de oxígeno (SpO2_pct) entre 82% y 100%
-    -   temperatura entre 35,7 °C y 41,0 °C. Esto significa que **no hay números corruptos** en las variables continuas.
--   **Los valores ausentes (NA) no son aleatorios: tienen significado clínico**
-    -   Las **constantes vitales básicas** (0.00% de NA): Edad, tensión, pulso, oxígeno, temperatura, leucocitos (WBC) y creatinina están registradas en los 7.500 pacientes porque se miden siempre en los hospitales.
-    -   **Analíticas especializadas** (Troponin_I con 65,13% de NA y Lactate con 76,03% de NA): Faltan en la mayoría de pacientes porque en urgencias solo se piden cuando el médico sospecha algo grave.
--   **En Triaje llegan pacientes con analíticas todavía pendientes**: En la columna `NA_Triage_Count` vemos que entre los 15 pacientes nuevos también hay valores ausentes (7 sin troponina, 5 sin lactato, 1 sin leucocitos, 1 sin creatinina y 1 sin glucosa).
+- **Los valores numéricos son fisiológicamente válidos**: Si miras los mínimos y máximos `(Min_Wide, Max_Wide, Min_Triage, Max_Triage)`, todos los números son compatibles con pacientes reales en urgencias:
+  - Edad entre 18 y 96 años
+  - Tensión sistólica entre 68 mmHg - 216 mmHg.
+  - Frecuencia cardíaca entre 44 y 161 lpm
+  - saturación de oxígeno (SpO2_pct) entre 82% y 100%
+  - temperatura entre 35,7 °C y 41,0 °C. Esto significa que **no hay números corruptos** en las variables continuas.
+- **Los valores ausentes (NA) no son aleatorios: tienen significado clínico**
+  - Las **constantes vitales básicas** (0.00% de NA): Edad, tensión, pulso, oxígeno, temperatura, leucocitos (WBC) y creatinina están registradas en los 7.500 pacientes porque se miden siempre en los hospitales.
+  - **Analíticas especializadas** (Troponin_I con 65,13% de NA y Lactate con 76,03% de NA): Faltan en la mayoría de pacientes porque en urgencias solo se piden cuando el médico sospecha algo grave.
+- **En Triaje llegan pacientes con analíticas todavía pendientes**: En la columna `NA_Triage_Count` vemos que entre los 15 pacientes nuevos también hay valores ausentes (7 sin troponina, 5 sin lactato, 1 sin leucocitos, 1 sin creatinina y 1 sin glucosa).
 
 #### 1.1.1 Semántica del dato ausente (NA)
 
@@ -129,11 +129,11 @@ La **solución** es dejar los NA sin rellenar y asignar FALSE (o 0) en las colum
 
 Por ejemplo, si se discretiza la troponina en `Troponina_Alta (>= 14)` y `Troponina_Normal (< 14)`:
 
--   **Paciente A** (troponina = 120): `Troponina_Alta = TRUE.`
+- **Paciente A** (troponina = 120): `Troponina_Alta = TRUE.`
 
--   **Paciente B** (troponina = 6): `Troponina_Alta = FALSE.`
+- **Paciente B** (troponina = 6): `Troponina_Alta = FALSE.`
 
--   **Paciente C** (troponina = NA, no se midió): `Troponina_Alta = FALSE`, `Troponina_Normal = FALSE` (no activa ninguna etiqueta y tampoco se crea una columna adicional Troponina_NA, evitando confundir "prueba normal" con "prueba no realizada").
+- **Paciente C** (troponina = NA, no se midió): `Troponina_Alta = FALSE`, `Troponina_Normal = FALSE` (no activa ninguna etiqueta y tampoco se crea una columna adicional Troponina_NA, evitando confundir "prueba normal" con "prueba no realizada").
 
 ```{r}
 
@@ -213,22 +213,22 @@ tabla_coherencia |>
 
 Se puede observar cómo:
 
--   **Existen umbrales exactos y coherentes en 8 de las 9 variables auditadas:**
-    -   `Age_Years` $\rightarrow$ `RF_Age_Over65`: corte exacto en $\ge 65$ años (`FALSE`: $[18, 64]$; `TRUE`: $[65, 96]$).
-    -   `Systolic_BP_mmHg` $\rightarrow$ `LAB_Hypotension_Shock`: corte exacto en $< 90\text{ mmHg}$ (`FALSE`: $[90, 216]$; `TRUE`: $[68, 89]$).
-    -   `SpO2_pct` $\rightarrow$ `LAB_Hypoxemia_SpO2_Low`: corte exacto en $< 92\%$ (`FALSE`: $[92, 100]$; `TRUE`: $[82, 91]$).
-    -   `WBC_10e3_uL` $\rightarrow$ `LAB_Leukocytosis_WBC_High`: corte exacto en $> 12,0$ (`FALSE`: $[1,7;\ 12,0]$; `TRUE`: $[12,1;\ 32,2]$).
-    -   `Troponin_I_ng_L`, `Lactate_mmol_L`, `Creatinine_mg_dL` y `Glucose_mg_dL`: mantienen separación estricta sin solapamiento entre `FALSE` y `TRUE`, agrupando además el 100% de sus `NA` en `FALSE` (ausencia de hallazgo).
--   **Inconsistencia y pérdida de resolución detectadas (justificación del re-escalado propio):**
-    -   **Solapamiento en `Temp_C`:** existe un solapamiento entre $37,3\,^\circ\text{C}$ y $37,9\,^\circ\text{C}$: hay pacientes etiquetados como `SYM_High_Fever = TRUE` con solo $37,3\,^\circ\text{C}$ (posible registro por anamnesis/reporte previo), mientras otros con $37,9\,^\circ\text{C}$ figuran como `FALSE`.
-    -   **Ceguera a extremos opuestos y gravedad:** etiquetas unidireccionales como `LAB_Hypotension_Shock` ($< 90\text{ mmHg}$) agrupan dentro de `FALSE` tensiones de hasta $216,00\text{ mmHg}$ (crisis hipertensiva grave), lo que justifica sustituir estas 9 etiquetas binarias por un escalado conceptual propio.
+- **Existen umbrales exactos y coherentes en 8 de las 9 variables auditadas:**
+  - `Age_Years` $\rightarrow$ `RF_Age_Over65`: corte exacto en $\ge 65$ años (`FALSE`: $[18, 64]$; `TRUE`: $[65, 96]$).
+  - `Systolic_BP_mmHg` $\rightarrow$ `LAB_Hypotension_Shock`: corte exacto en $< 90\text{ mmHg}$ (`FALSE`: $[90, 216]$; `TRUE`: $[68, 89]$).
+  - `SpO2_pct` $\rightarrow$ `LAB_Hypoxemia_SpO2_Low`: corte exacto en $< 92\%$ (`FALSE`: $[92, 100]$; `TRUE`: $[82, 91]$).
+  - `WBC_10e3_uL` $\rightarrow$ `LAB_Leukocytosis_WBC_High`: corte exacto en $> 12,0$ (`FALSE`: $[1,7;\ 12,0]$; `TRUE`: $[12,1;\ 32,2]$).
+  - `Troponin_I_ng_L`, `Lactate_mmol_L`, `Creatinine_mg_dL` y `Glucose_mg_dL`: mantienen separación estricta sin solapamiento entre `FALSE` y `TRUE`, agrupando además el 100% de sus `NA` en `FALSE` (ausencia de hallazgo).
+- **Inconsistencia y pérdida de resolución detectadas (justificación del re-escalado propio):**
+  - **Solapamiento en `Temp_C`:** existe un solapamiento entre $37,3\,^\circ\text{C}$ y $37,9\,^\circ\text{C}$: hay pacientes etiquetados como `SYM_High_Fever = TRUE` con solo $37,3\,^\circ\text{C}$ (posible registro por anamnesis/reporte previo), mientras otros con $37,9\,^\circ\text{C}$ figuran como `FALSE`.
+  - **Ceguera a extremos opuestos y gravedad:** etiquetas unidireccionales como `LAB_Hypotension_Shock` ($< 90\text{ mmHg}$) agrupan dentro de `FALSE` tensiones de hasta $216,00\text{ mmHg}$ (crisis hipertensiva grave), lo que justifica sustituir estas 9 etiquetas binarias por un escalado conceptual propio.
 
 #### 1.1.2 Escalado conceptual
 
 Como los algoritmos de reglas y conceptos solo entienden de "sí" (`1`) o "no" (`0`), hemos traducido los números continuos de cada paciente a preguntas médicas claras usando dos criterios sencillos:
 
--   **Si el peligro va en un solo sentido (escala ordinal):** por ejemplo, cuanto más alto el lactato o más baja la saturación de oxígeno, peor está el paciente. Aquí usamos cortes acumulativos para que un caso grave active también el aviso moderado (si tienes $\ge 80$ años, también tienes $\ge 65$).
--   **Si el peligro está en los dos extremos (escala por intervalos):** por ejemplo, en la tensión arterial o la glucosa tan peligroso es tenerla por los suelos como por las nubes. Aquí dividimos los valores en cajones separados (bajo, normal, alto, crítico) y luego borramos el cajón `"Normal"` para quedarnos solo con las alertas médicas reales (si todas están desactivadas es normal, no hace falta esta redundancia).
+- **Si el peligro va en un solo sentido (escala ordinal):** por ejemplo, cuanto más alto el lactato o más baja la saturación de oxígeno, peor está el paciente. Aquí usamos cortes acumulativos para que un caso grave active también el aviso moderado (si tienes $\ge 80$ años, también tienes $\ge 65$).
+- **Si el peligro está en los dos extremos (escala por intervalos):** por ejemplo, en la tensión arterial o la glucosa tan peligroso es tenerla por los suelos como por las nubes. Aquí dividimos los valores en cajones separados (bajo, normal, alto, crítico) y luego borramos el cajón `"Normal"` para quedarnos solo con las alertas médicas reales (si todas están desactivadas es normal, no hace falta esta redundancia).
 
 Por último, si a un paciente no se le hizo una analítica y tiene un dato vacío (`NA`), no nos lo inventamos: lo dejamos todo a `0` para que el sistema solo active alertas cuando haya un resultado real que lo respalde.
 
@@ -377,19 +377,19 @@ En resumen, para dejar los datos listos hemos cruzado los dos ficheros originale
 
 Para ello, usamos escalas ordinales en las que solo suben o bajan hacia un lado:
 
--   **`Age_Years` (Edad):** $\ge 65$ y $\ge 80$ años.
--   **`SpO2_pct` (Saturación** $\text{O}_2$): $\le 91\%$ y $\le 87\%$.
--   **`Troponin_I_ng_L` (Troponina I):** $\ge 50$ y $\ge 200\text{ ng/L}$.
--   **`Lactate_mmol_L` (Lactato):** $\ge 2,0$ y $\ge 4,0\text{ mmol/L}$.
--   **`Creatinine_mg_dL` (Creatinina):** $\ge 1,5$ y $\ge 3,0\text{ mg/dL}$.
+- **`Age_Years` (Edad):** $\ge 65$ y $\ge 80$ años.
+- **`SpO2_pct` (Saturación** $\text{O}_2$): $\le 91\%$ y $\le 87\%$.
+- **`Troponin_I_ng_L` (Troponina I):** $\ge 50$ y $\ge 200\text{ ng/L}$.
+- **`Lactate_mmol_L` (Lactato):** $\ge 2,0$ y $\ge 4,0\text{ mmol/L}$.
+- **`Creatinine_mg_dL` (Creatinina):** $\ge 1,5$ y $\ge 3,0\text{ mg/dL}$.
 
 E intervalos separados en las que tienen dos extremos peligrosos, quitando el tramo "Normal" para quedarnos solo con las alertas médicas y dejando los datos vacíos (`NA`) a `0` para no inventar resultados:
 
--   **`Systolic_BP_mmHg` (Tensión sistólica):** Hipotensión ($\le 90$), Hipertensión ($140\text{–}180$) y Crisis ($> 180$).
--   **`Heart_Rate_bpm` (Frecuencia cardíaca):** Bradicardia ($\le 60$), Taquicardia ($100\text{–}120$) y Taquicardia grave ($> 120$).
--   **`Temp_C` (Temperatura):** Hipotermia ($\le 36,0\,^\circ\text{C}$), Fiebre ($38,0\text{–}39,0\,^\circ\text{C}$) y Fiebre alta ($> 39,0\,^\circ\text{C}$).
--   **`WBC_10e3_uL` (Leucocitos):** Leucopenia ($\le 4,0$), Leucocitosis ($12,0\text{–}20,0$) y Leucocitosis grave ($> 20,0$).
--   **`Glucose_mg_dL` (Glucosa):** Hipoglucemia ($\le 70$), Hiperglucemia ($250\text{–}400$) y Hiperglucemia grave ($> 400$).
+- **`Systolic_BP_mmHg` (Tensión sistólica):** Hipotensión ($\le 90$), Hipertensión ($140\text{–}180$) y Crisis ($> 180$).
+- **`Heart_Rate_bpm` (Frecuencia cardíaca):** Bradicardia ($\le 60$), Taquicardia ($100\text{–}120$) y Taquicardia grave ($> 120$).
+- **`Temp_C` (Temperatura):** Hipotermia ($\le 36,0\,^\circ\text{C}$), Fiebre ($38,0\text{–}39,0\,^\circ\text{C}$) y Fiebre alta ($> 39,0\,^\circ\text{C}$).
+- **`WBC_10e3_uL` (Leucocitos):** Leucopenia ($\le 4,0$), Leucocitosis ($12,0\text{–}20,0$) y Leucocitosis grave ($> 20,0$).
+- **`Glucose_mg_dL` (Glucosa):** Hipoglucemia ($\le 70$), Hiperglucemia ($250\text{–}400$) y Hiperglucemia grave ($> 400$).
 
 Al unir estas nuevas 25 alertas con los 67 síntomas, diagnósticos y tratamientos clínicos, hemos conseguido una tabla final limpia de **7.500 pacientes × 92 atributos** lista para buscar reglas e implicaciones.
 
@@ -472,9 +472,9 @@ tabla_frecuencias |>
 
 A partir de la gráfica y la tabla anteriores, podemos anticipar dos posibles problemas en la extracción de reglas de asociación:
 
--   **Efecto de la prevalencia:** la hipertensión como antecedente es el atributo más frecuente (61,29 %), seguido de la disnea (54,01 %) y la edad igual o superior a 65 años (48,99 %). La elevada prevalencia de estos atributos podría generar reglas con un soporte elevado y, cuando aparecen como consecuentes, una **confianza elevada** sin que necesariamente exista una asociación relevante. Por ello, será necesario considerar otras medidas de interés, como el lift.
+- **Efecto de la prevalencia:** la hipertensión como antecedente es el atributo más frecuente (61,29 %), seguido de la disnea (54,01 %) y la edad igual o superior a 65 años (48,99 %). La elevada prevalencia de estos atributos podría generar reglas con un soporte elevado y, cuando aparecen como consecuentes, una **confianza elevada** sin que necesariamente exista una asociación relevante. Por ello, será necesario considerar otras medidas de interés, como el lift.
 
--   **Relaciones triviales del escalado conceptual:** encontramos atributos correspondientes a distintos umbrales de una misma variable, como `SpO2_pct <= 87` y `SpO2_pct <= 91`. Por construcción, el primero implica necesariamente al segundo, por lo que encontrar una regla entre ambos no aportaría conocimiento clínico nuevo. Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
+- **Relaciones triviales del escalado conceptual:** encontramos atributos correspondientes a distintos umbrales de una misma variable, como `SpO2_pct <= 87` y `SpO2_pct <= 91`. Por construcción, el primero implica necesariamente al segundo, por lo que encontrar una regla entre ambos no aportaría conocimiento clínico nuevo. Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
 
 Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
 
@@ -520,8 +520,8 @@ tabla_frecuencias |>
 
 En el caso de las recomendaciones terapéuticas, las diferencias de prevalencia son todavía más acusadas. Mientras que la administración de antibióticos intravenosos de amplio espectro aparece en el 22,92 % de los pacientes, encontramos actuaciones mucho menos frecuentes, como:
 
--   Restricción de fluidos y uso precoz de vasopresores: **1,48 %**.
--   Recomendación de evitar la anticoagulación: **2,92 %**.
+- Restricción de fluidos y uso precoz de vasopresores: **1,48 %**.
+- Recomendación de evitar la anticoagulación: **2,92 %**.
 
 Estas últimas resultan especialmente interesantes para nuestro sistema, ya que podrían estar relacionadas con excepciones o contraindicaciones de los tratamientos habituales. Sin embargo, ambas quedarían directamente excluidas si estableciésemos un soporte mínimo del 5 %.
 
@@ -535,9 +535,9 @@ Comenzamos aplicando el algoritmo Apriori sobre el conjunto transaccional comple
 
 Teniendo en cuenta el análisis de frecuencias anterior, establecemos los siguientes parámetros iniciales:
 
--   **Soporte mínimo (5 %):** exigimos que los atributos de cada regla aparezcan conjuntamente en al menos 375 pacientes.
--   **Confianza mínima (50 %):** exigimos que al menos la mitad de los pacientes que presentan el antecedente también presenten el consecuente.
--   **Longitud mínima (2):** evitamos generar reglas con antecedentes vacíos.
+- **Soporte mínimo (5 %):** exigimos que los atributos de cada regla aparezcan conjuntamente en al menos 375 pacientes.
+- **Confianza mínima (50 %):** exigimos que al menos la mitad de los pacientes que presentan el antecedente también presenten el consecuente.
+- **Longitud mínima (2):** evitamos generar reglas con antecedentes vacíos.
 
 Estos valores serán nuestro punto de partida y los iremos modificando en función de los resultados obtenidos.
 
@@ -597,8 +597,8 @@ Sin embargo, también encontramos reglas como `{REC_Stroke_Unit_IV_Thrombolysis}
 
 Esto ocurre porque hemos aplicado Apriori sin distinguir entre los distintos tipos de atributos. Para nuestro recomendador nos interesa que:
 
--   **Antecedente (LHS):** únicamente aparezcan factores de riesgo (`RF_`), síntomas (`SYM_`), pruebas disponibles (`LAB_`) y atributos obtenidos del escalado de las variables numéricas.
--   **Consecuente (RHS):** únicamente aparezcan diagnósticos (`DX_`) o recomendaciones terapéuticas (`REC_`).
+- **Antecedente (LHS):** únicamente aparezcan factores de riesgo (`RF_`), síntomas (`SYM_`), pruebas disponibles (`LAB_`) y atributos obtenidos del escalado de las variables numéricas.
+- **Consecuente (RHS):** únicamente aparezcan diagnósticos (`DX_`) o recomendaciones terapéuticas (`REC_`).
 
 Por tanto, muchas de las reglas obtenidas, aunque sean estadísticamente interesantes, no serán útiles para nuestro sistema de recomendación.
 
@@ -688,8 +688,8 @@ tibble(
 
 Al introducir las restricciones mediante `appearance`, pasamos de **245.941** a **7.273 reglas**, lo que supone una **reducción del 97,04 %** sin modificar el soporte ni la confianza mínimos.
 
--   **Longitud media:** disminuye de `7,45` a `5,64` atributos.
--   ***Lift*** **medio:** aumenta de `5,22` a `7,08`.
+- **Longitud media:** disminuye de `7,45` a `5,64` atributos.
+- ***Lift*** **medio:** aumenta de `5,22` a `7,08`.
 
 Lo más importante de esta reducción es que ahora todas las reglas obtenidas se ajustan a nuestro objetivo: **relacionar la información observable en triaje con posibles diagnósticos y tratamientos**.
 
@@ -706,8 +706,8 @@ Al inspeccionar las reglas con mayor *lift*, comprobamos que ahora los anteceden
 
 Sin embargo, seguimos encontrando reglas que aportan prácticamente la misma información. Por ejemplo, añadir `RF_Hypertension` a la regla que relaciona `SYM_Sudden_Hemiparesis` con `DX_Acute_Ischemic_Stroke` (Reglas 4 y 10):
 
--   No mejora la confianza ni el *lift*.
--   Reduce el soporte del **6,09 %** al **5,45 %**.
+- No mejora la confianza ni el *lift*.
+- Reduce el soporte del **6,09 %** al **5,45 %**.
 
 Esto nos indica que, además de restringir la extracción, será necesario **eliminar aquellas reglas que resulten redundantes**.
 
@@ -767,8 +767,8 @@ tibble(
 
 Observamos que al reducir el soporte mínimo aumenta considerablemente el número de reglas:
 
--   **Soporte del 5 %:** conseguimos representar los **11 diagnósticos**, pero únicamente **11 de los 13 tratamientos**.
--   **Soporte del 1 %:** conseguimos recuperar los **dos tratamientos restantes**, pero pasamos de **7.273** a **299.411 reglas** (aproximadamente 41 veces más).
+- **Soporte del 5 %:** conseguimos representar los **11 diagnósticos**, pero únicamente **11 de los 13 tratamientos**.
+- **Soporte del 1 %:** conseguimos recuperar los **dos tratamientos restantes**, pero pasamos de **7.273** a **299.411 reglas** (aproximadamente 41 veces más).
 
 Por ello, vamos a estudiar si aumentando la **confianza mínima** podemos reducir el número de reglas sin perder los diagnósticos y tratamientos que hemos recuperado.
 
@@ -859,11 +859,11 @@ reglas_refinadas |>
 
 Observamos que, dependiendo de la medida utilizada para ordenar las reglas, destacan distintos tipos de asociaciones:
 
--   **Lift:** destacan las reglas que tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, como la que combina `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated`, con un lift de 67,57 y un soporte del 1,03 %. Esto refleja una de las limitaciones del lift que hemos visto en clase: tiende a destacar asociaciones de nicho debido a la baja frecuencia del consecuente. Sin embargo, en nuestro problema esto también puede resultar ventajoso, ya que nos permite identificar recomendaciones terapéuticas poco frecuentes que podrían tener importancia clínica.
+- **Lift:** destacan las reglas que tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, como la que combina `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated`, con un lift de 67,57 y un soporte del 1,03 %. Esto refleja una de las limitaciones del lift que hemos visto en clase: tiende a destacar asociaciones de nicho debido a la baja frecuencia del consecuente. Sin embargo, en nuestro problema esto también puede resultar ventajoso, ya que nos permite identificar recomendaciones terapéuticas poco frecuentes que podrían tener importancia clínica.
 
--   **Leverage:** destacan asociaciones más frecuentes, como `LAB_CRP_Elevated` =\> `REC_IV_Broad_Spectrum_Antibiotics`, con un soporte del 22,92 %, un lift de 3,41 y un leverage de 0,162. Aunque su lift es mucho menor que el de las reglas anteriores, la diferencia entre la frecuencia conjunta observada y la esperada bajo independencia es mayor.
+- **Leverage:** destacan asociaciones más frecuentes, como `LAB_CRP_Elevated` =\> `REC_IV_Broad_Spectrum_Antibiotics`, con un soporte del 22,92 %, un lift de 3,41 y un leverage de 0,162. Aunque su lift es mucho menor que el de las reglas anteriores, la diferencia entre la frecuencia conjunta observada y la esperada bajo independencia es mayor.
 
--   **Conviction:** encontramos reglas como `RF_Prior_Peptic_Ulcer_GI_Bleed` =\> `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, que presentan un valor infinito (`Inf`) debido a que su confianza es del 100 %. Esto supone una limitación en nuestro conjunto de datos, ya que muchas reglas tienen esa misma confianza y, por tanto, esta medida no nos permite diferenciarlas.
+- **Conviction:** encontramos reglas como `RF_Prior_Peptic_Ulcer_GI_Bleed` =\> `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, que presentan un valor infinito (`Inf`) debido a que su confianza es del 100 %. Esto supone una limitación en nuestro conjunto de datos, ya que muchas reglas tienen esa misma confianza y, por tanto, esta medida no nos permite diferenciarlas.
 
 Por ello, decidimos no filtrar las reglas utilizando únicamente una de estas medidas. Mientras que el lift nos permite destacar patrones minoritarios, el leverage favorece asociaciones con una mayor diferencia absoluta respecto a lo esperado bajo independencia. Ambas perspectivas nos resultan interesantes para nuestro problema.
 
@@ -918,8 +918,8 @@ cat(
 
 Tras eliminar las reglas redundantes, observamos los siguientes cambios:
 
--   **Número de reglas:** pasamos de **299.411** a **3.347 reglas**, lo que supone una reducción del **98,88 %**.
--   **Longitud media:** disminuye de `7,16` a `3,96` atributos, obteniendo reglas más sencillas de interpretar.
+- **Número de reglas:** pasamos de **299.411** a **3.347 reglas**, lo que supone una reducción del **98,88 %**.
+- **Longitud media:** disminuye de `7,16` a `3,96` atributos, obteniendo reglas más sencillas de interpretar.
 
 A diferencia de lo que ocurría al aumentar la confianza mínima, la eliminación de redundancias nos ha permitido reducir considerablemente el número de reglas sin perder la representación de ningún diagnóstico ni tratamiento.
 
@@ -973,12 +973,12 @@ Las reglas con mayor *lift* se encuentran en la zona de menor soporte, lo que co
 
 En resumen, tras los distintos experimentos realizados, nos quedamos con la siguiente configuración:
 
--   **Soporte mínimo:** 1 %.
--   **Confianza mínima:** 50 %.
--   **Antecedentes:** atributos observables en triaje.
--   **Consecuentes:** diagnósticos (`DX_`) y tratamientos (`REC_`).
--   **Filtrado de redundancias:** mediante `is.redundant()`.
--   **Significación estadística:** test exacto de Fisher con corrección de Bonferroni y $\alpha = 0.05$.
+- **Soporte mínimo:** 1 %.
+- **Confianza mínima:** 50 %.
+- **Antecedentes:** atributos observables en triaje.
+- **Consecuentes:** diagnósticos (`DX_`) y tratamientos (`REC_`).
+- **Filtrado de redundancias:** mediante `is.redundant()`.
+- **Significación estadística:** test exacto de Fisher con corrección de Bonferroni y $\alpha = 0.05$.
 
 Con esta configuración hemos obtenido un conjunto final de **3.347 reglas no redundantes y estadísticamente significativas**, manteniendo los 11 diagnósticos y los 13 tratamientos como posibles consecuentes.
 
@@ -1028,9 +1028,9 @@ reglas_dx |>
 
 Entre las diez reglas diagnósticas con mayor *lift* destacan principalmente dos patologías:
 
--   **Ictus isquémico agudo (`DX_Acute_Ischemic_Stroke`):** encontramos atributos como `SYM_Aphasia_Dysarthria`, `SYM_Sudden_Hemiparesis` y `LAB_Brain_CT_Ischemic_Sign`, que presentan individualmente una confianza del 100 % y un *lift* de 16,41.
+- **Ictus isquémico agudo (`DX_Acute_Ischemic_Stroke`):** encontramos atributos como `SYM_Aphasia_Dysarthria`, `SYM_Sudden_Hemiparesis` y `LAB_Brain_CT_Ischemic_Sign`, que presentan individualmente una confianza del 100 % y un *lift* de 16,41.
 
--   **Síndrome cardiorrenal (`DX_Cardiorenal_Syndrome`):** destacan las combinaciones de `LAB_Hyperkalemia_K_High` con otros atributos, como `SYM_Bilateral_Leg_Edema`, `LAB_NTproBNP_Elevated` o `SYM_Pulmonary_Crackles_Edema`, alcanzando una confianza del 100 % y un *lift* de 15,79.
+- **Síndrome cardiorrenal (`DX_Cardiorenal_Syndrome`):** destacan las combinaciones de `LAB_Hyperkalemia_K_High` con otros atributos, como `SYM_Bilateral_Leg_Edema`, `LAB_NTproBNP_Elevated` o `SYM_Pulmonary_Crackles_Edema`, alcanzando una confianza del 100 % y un *lift* de 15,79.
 
 Resulta interesante observar cómo algunas reglas necesitan un único atributo para alcanzar una confianza elevada, mientras que otras necesitan combinar varios síntomas, antecedentes o resultados analíticos.
 
@@ -1088,9 +1088,9 @@ reglas_rec |>
 
 Al ordenar las reglas por *leverage*, encontramos otras recomendaciones terapéuticas que no aparecían entre las reglas ordenadas por *lift*:
 
--   **`REC_IV_Broad_Spectrum_Antibiotics`:** destaca su asociación con `LAB_CRP_Elevated`, con un soporte del 22,92 % y una confianza del 78,21 %. También encontramos otros atributos, como `SYM_Chills_Rigors` y `LAB_Procalcitonin_High`, que alcanzan una confianza del 100 % dentro de nuestro histórico.
+- **`REC_IV_Broad_Spectrum_Antibiotics`:** destaca su asociación con `LAB_CRP_Elevated`, con un soporte del 22,92 % y una confianza del 78,21 %. También encontramos otros atributos, como `SYM_Chills_Rigors` y `LAB_Procalcitonin_High`, que alcanzan una confianza del 100 % dentro de nuestro histórico.
 
--   **`REC_IV_Furosemide_Oxygen`:** destacan las combinaciones de `SYM_Dyspnea` con `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` o `SYM_Orthopnea_Paroxysmal`, todas ellas con un soporte del 16,97 % y una confianza del 100 %.
+- **`REC_IV_Furosemide_Oxygen`:** destacan las combinaciones de `SYM_Dyspnea` con `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` o `SYM_Orthopnea_Paroxysmal`, todas ellas con un soporte del 16,97 % y una confianza del 100 %.
 
 De esta forma, conseguimos complementar las asociaciones minoritarias obtenidas al ordenar por *lift* con otras que tienen una mayor presencia en nuestro conjunto de datos.
 
@@ -1179,8 +1179,8 @@ De los 602 pacientes que presentan `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest
 
 Sin embargo, al añadir `SYM_Active_GI_Bleeding_Melena` al antecedente, observamos que:
 
--   La confianza de `REC_CT_Angiogram_Anticoagulation` disminuye del **86,71 % al 0 %**.
--   La confianza de `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aumenta del **13,29 % al 100 %**.
+- La confianza de `REC_CT_Angiogram_Anticoagulation` disminuye del **86,71 % al 0 %**.
+- La confianza de `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aumenta del **13,29 % al 100 %**.
 
 Por tanto, la presencia de una hemorragia activa cambia completamente la recomendación terapéutica en los 80 pacientes que presentan esta combinación de atributos.
 
@@ -1220,8 +1220,8 @@ En este segundo caso observamos un comportamiento similar. De los 551 pacientes 
 
 Al añadir `SYM_Pulmonary_Crackles_Edema` al antecedente:
 
--   La confianza de `REC_ICU_Norepinephrine_Fluids` disminuye del **83,48 % al 0 %**.
--   La confianza de `REC_Restrict_Fluids_Early_Vasopressors` aumenta del **16,52 % al 100 %**.
+- La confianza de `REC_ICU_Norepinephrine_Fluids` disminuye del **83,48 % al 0 %**.
+- La confianza de `REC_Restrict_Fluids_Early_Vasopressors` aumenta del **16,52 % al 100 %**.
 
 De nuevo, comprobamos cómo un atributo adicional modifica la recomendación terapéutica habitual, en este caso sobre un grupo de 91 pacientes.
 
@@ -1279,11 +1279,892 @@ Si el sistema devuelve todos los consecuentes de las reglas que cumple el pacien
 
 Además, las reglas de excepción de ambos casos presentan soportes del 1,07 % y del 1,21 %, respectivamente, lo que justifica haber reducido el soporte mínimo al 1 %, ya que con un soporte del 5 % no habríamos podido extraerlas.
 
+### 1.3 Análisis Formal de Conceptos, fenotipado y tratabilidad computacional
+
+En el apartado anterior hemos utilizado las reglas de asociación para descubrir relaciones probabilísticas entre los atributos de nuestro conjunto de datos.
+
+En este apartado utilizaremos el Análisis Formal de Conceptos (FCA), que nos permitirá identificar grupos de pacientes que comparten determinados atributos, organizarlos jerárquicamente mediante un retículo de conceptos y extraer implicaciones que se cumplen de forma exacta dentro de nuestro histórico.
+
+Además, debido a las dimensiones de nuestro contexto formal, estudiaremos el coste computacional de estos procedimientos y distintas estrategias para reducirlo.
+
+#### 1.3.1 Construcción del contexto formal clínico
+
+Recuperamos el contexto formal $K = (G,M,I)$ construido durante el apartado de **preparación de datos**, donde:
+
+- $G$ es el conjunto de episodios clínicos (objetos).
+- $M$ es el conjunto de atributos binarios obtenidos tras el escalado conceptual.
+- $I$ es la relación de incidencia que indica qué atributos presenta cada episodio clínico.
+
+```{r}
+print(fc_final)
+
+cat("Número de objetos:", length(fc_final$objects), "\n")
+cat("Número de atributos:", length(fc_final$attributes), "\n")
+```
+
+Nuestro contexto formal está compuesto por 7.500 objetos y 92 atributos.
+
+##### Operadores de derivación de Galois
+
+Una vez construido el contexto formal, utilizaremos los operadores de derivación de Galois para estudiar las relaciones entre los pacientes y sus atributos clínicos, mediante el cálculo de intenciones, extensiones y cierres.
+
+**Cálculo de la intención**
+
+Seleccionamos los tres primeros pacientes del contexto formal y calculamos su intención ($A'$), es decir, el conjunto de atributos que presentan todos ellos.
+
+```{r}
+A <- Set$new(attributes = fc_final$objects)
+
+A$assign(
+  attributes = fc_final$objects[1:3],
+  values = c(1, 1, 1)
+)
+
+A_prime <- fc_final$intent(A)
+
+print(A)
+print(A_prime)
+```
+
+Observamos que los tres pacientes seleccionados únicamente tienen en común el atributo `Systolic_BP_mmHg is Hypertension`. Esto no significa que sea el único atributo que presentan, sino que es el único compartido por los tres.
+
+**Cálculo de la extensión**
+
+En este caso partimos de dos atributos clínicos, `SYM_Sudden_Hemiparesis` y `SYM_Aphasia_Dysarthria`, y calculamos su extensión ($B'$), es decir, el conjunto de pacientes que presentan ambos síntomas simultáneamente.
+
+```{r}
+B <- Set$new(attributes = fc_final$attributes)
+
+B$assign(
+  SYM_Sudden_Hemiparesis = 1,
+  SYM_Aphasia_Dysarthria = 1
+)
+
+B_prime <- fc_final$extent(B)
+
+print(B)
+
+cat("Número de pacientes:",
+    sum(B_prime$get_vector()), "\n")
+```
+
+**Cálculo de los cierres**
+
+Calculamos las dobles derivaciones $A''$ y $B''$ para comprobar si los conjuntos iniciales son cerrados.
+
+```{r}
+A_double_prime <- fc_final$extent(A_prime)
+B_double_prime <- fc_final$intent(B_prime)
+
+cat("Número de pacientes en A:",
+    sum(A$get_vector()), "\n")
+
+cat("Número de pacientes en A'':",
+    sum(A_double_prime$get_vector()), "\n")
+
+print(B_double_prime)
+
+cat("¿A es cerrado?",
+    all(A_double_prime$get_vector() == A$get_vector()), "\n")
+
+cat("¿B es cerrado?",
+    all(B_double_prime$get_vector() == B$get_vector()), "\n")
+```
+
+Comprobamos que ninguno de los dos conjuntos iniciales es cerrado:
+
+- El cierre de $A$ amplía el conjunto inicial de 3 pacientes a 2.805, ya que incluye a todos los pacientes que presentan el atributo `Systolic_BP_mmHg is Hypertension`.
+
+- El cierre de $B$ incorpora dos nuevos atributos: `LAB_Brain_CT_Ischemic_Sign` y `DX_Acute_Ischemic_Stroke`. Esto significa que los 387 pacientes que presentan los dos síntomas iniciales también presentan estos dos atributos.
+
+Mediante los operadores de derivación y cierre hemos conseguido identificar nuestros primeros conceptos formales, $(A'', A')$ y $(B', B'')$, que representan grupos exactos de pacientes y sus rasgos compartidos, sin necesidad de calcular el retículo completo.
+
+**Relación con las reglas de asociación**
+
+En el apartado anterior encontramos una asociación especialmente interesante entre el lactato elevado, el NTproBNP elevado y la recomendación de restringir la administración de fluidos.
+
+Vamos a recuperar esta asociación mediante los operadores de derivación de Galois para comprobar qué otros atributos comparten los pacientes que presentan esta combinación.
+
+```{r}
+C <- Set$new(attributes = fc_final$attributes)
+
+C$assign(
+  attributes = c(
+    "Lactate_mmol_L >= 2",
+    "LAB_NTproBNP_Elevated"
+  ),
+  values = c(1, 1)
+)
+
+C_prime <- fc_final$extent(C)
+C_double_prime <- fc_final$intent(C_prime)
+
+print(C)
+
+cat("\nNúmero de pacientes:",
+    sum(C_prime$get_vector()), "\n\n")
+
+cat("Cierre del conjunto de atributos:\n\n")
+print(C_double_prime)
+```
+
+Al calcular el cierre de estos dos atributos, obtenemos un concepto formal compuesto por 111 pacientes que comparten un total de 12 atributos.
+
+Lo más interesante es que entre estos atributos aparecen dos diagnósticos: `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`, junto con síntomas, alteraciones analíticas y recomendaciones terapéuticas relacionadas con ambas patologías.
+
+Mientras que en el apartado de reglas de asociación estudiamos una recomendación terapéutica concreta, mediante FCA hemos obtenido el conjunto completo de atributos que comparten estos pacientes.
+
+Nos encontramos, por tanto, ante un primer ejemplo de **fenotipo híbrido**, en el que coexisten dos patologías dentro de un mismo grupo de pacientes.
+
+#### 1.3.2 Estudio de escalabilidad y tratabilidad computacional
+
+Debido a las dimensiones de nuestro contexto formal (7.500 objetos y 92 atributos), la extracción de conceptos formales e implicaciones puede tener un coste computacional elevado.
+
+Por ello, vamos a estudiar distintas estrategias de reducción y restricción del contexto, comparando tanto sus dimensiones como el coste computacional de extraer conceptos e implicaciones.
+
+##### Clarificación del contexto formal
+
+Comenzamos aplicando la clarificación del contexto, que consiste en agrupar aquellos objetos que presentan exactamente los mismos atributos y aquellos atributos que presentan exactamente la misma extensión.
+
+Esta operación permite reducir las dimensiones del contexto conservando la estructura del retículo de conceptos.
+
+```{r}
+
+# Contar tiempo
+tiempo_clarificacion <- system.time({
+  fc_clarificado <- fc_final$clarify(TRUE)
+})
+
+cat("Tiempo de clarificación:",
+    tiempo_clarificacion["elapsed"], "segundos\n")
+```
+
+```{r}
+tibble(
+  Contexto = c("Original", "Clarificado"),
+  Objetos = c(
+    length(fc_final$objects),
+    length(fc_clarificado$objects)
+  ),
+  Atributos = c(
+    length(fc_final$attributes),
+    length(fc_clarificado$attributes)
+  )
+) |>
+  kable(caption = "Dimensiones del contexto antes y después de la clarificación")
+
+```
+
+Mediante la clarificación hemos conseguido reducir el número de objetos de 7.500 a 4.437 (40,84 %) y el número de atributos de 92 a 72 (21,74 %).
+
+Esta operación ha tardado únicamente 0,74 segundos, por lo que supone una primera estrategia de reducción del tamaño del contexto con un coste computacional reducido.
+
+```{r}
+clases_equivalentes <- fc_clarificado$objects[
+  grepl("[", fc_clarificado$objects, fixed = TRUE)
+]
+
+cat("Número de clases de pacientes equivalentes:",
+    length(clases_equivalentes), "\n\n")
+
+clases_equivalentes |> head(5)
+```
+
+Encontramos **1.092 clases de equivalencia** formadas por pacientes que presentan exactamente los mismos atributos dentro de nuestro contexto formal.
+
+Por ejemplo, los pacientes `PAT_00005`, `PAT_01364` y `PAT_07143` presentan el mismo perfil binario, por lo que pueden agruparse en una única clase **sin modificar la estructura del retículo**.
+
+> *Esto no significa que sean pacientes clínicamente idénticos, sino que no podemos distinguirlos mediante los atributos obtenidos tras nuestro escalado conceptual.*
+
+```{r}
+atributos_equivalentes <- fc_clarificado$attributes[
+  grepl("[", fc_clarificado$attributes, fixed = TRUE)
+]
+
+cat("Número de clases de atributos equivalentes:",
+    length(atributos_equivalentes), "\n\n")
+
+print(atributos_equivalentes)
+```
+
+En cuanto a los atributos, encontramos **10 clases de equivalencia** que agrupan **30 atributos originales**, lo que explica la reducción de 92 a 72 atributos.
+
+Estos resultados nos permiten entender por qué algunas de las reglas de asociación obtenidas anteriormente tenían una confianza del 100 %.
+
+Por ejemplo, en la novena clase observamos que todos los pacientes que presentan `SYM_Sudden_Hemiparesis` también presentan `LAB_Brain_CT_Ischemic_Sign` y `DX_Acute_Ischemic_Stroke`, y viceversa. Es decir, los tres atributos aparecen siempre juntos en nuestro conjunto de datos.
+
+Lo mismo ocurre en la octava clase con `DX_Diabetic_Ketoacidosis` y los otros cuatro atributos asociados. Siempre que aparece uno de ellos, aparecen también los otros cuatro.
+
+Por tanto, podemos agrupar estos atributos en una **única clase de equivalencia**, ya que identifican exactamente al mismo conjunto de pacientes.
+
+##### Reducción matemática del contexto formal
+
+A diferencia de la clarificación, la reducción matemática permite eliminar aquellos objetos y atributos que pueden expresarse mediante intersecciones de otros.
+
+De esta forma, podemos obtener un contexto de menores dimensiones conservando la estructura del retículo de conceptos.
+
+```{r}
+tiempo_reduccion <- system.time({
+  fc_reducido <- fc_clarificado$reduce(TRUE)
+})
+
+cat("Tiempo de reducción:",
+    tiempo_reduccion["elapsed"], "segundos\n")
+```
+
+```{r}
+tibble(
+  Contexto = c("Original", "Clarificado", "Reducido"),
+  Objetos = c(
+    length(fc_final$objects),
+    length(fc_clarificado$objects),
+    length(fc_reducido$objects)
+  ),
+  Atributos = c(
+    length(fc_final$attributes),
+    length(fc_clarificado$attributes),
+    length(fc_reducido$attributes)
+  )
+) |>
+  kable(caption = "Comparación de las dimensiones de los contextos formales")
+```
+
+Tras aplicar la reducción matemática sobre el contexto clarificado, conseguimos eliminar **2.589 objetos** y **6 atributos** adicionales en tan solo `0,18 segundos`.
+
+Si comparamos el contexto reducido con el original, hemos disminuido el número de objetos en un **75,36 %** y el número de atributos en un **28,26 %**, **conservando la estructura del retículo de conceptos**.
+
+> En conjunto, la clarificación y la reducción han tardado únicamente `0,92 segundos` y han permitido reducir el tamaño de la matriz de incidencia en un **82,32 %**.
+
+Comprobamos qué atributos han sido eliminados durante la reducción del contexto.
+
+```{r}
+atributos_eliminados <- setdiff(
+  fc_clarificado$attributes,
+  fc_reducido$attributes
+)
+
+print(atributos_eliminados)
+
+cat("\nNúmero de objetos eliminados:",
+    length(fc_clarificado$objects) -
+    length(fc_reducido$objects), "\n")
+```
+
+Entre los atributos eliminados encontramos diagnósticos como `DX_Bacterial_Pneumonia`, `DX_Septic_Shock` y `DX_Cardiorenal_Syndrome`, así como recomendaciones terapéuticas como `REC_Restrict_Fluids_Early_Vasopressors` y `REC_IV_Furosemide_Oxygen`.
+
+Esto significa que sus extensiones pueden obtenerse mediante la **intersección de las extensiones de otros atributos** del contexto, por lo que no son necesarios para generar la estructura del retículo.
+
+Sin embargo, dado que estos atributos tienen interés clínico, **conservaremos el contexto original** para recuperar esta información y facilitar la interpretación de los fenotipos.
+
+##### Conservación de la información clínica
+
+Antes de continuar, se va a comprobar cómo afecta la clarificación y la reducción a los atributos que posteriormente queremos predecir con nuestro recomendador (`DX_` y `REC_`).
+
+Para ello, comenzamos comparando cuántos de estos atributos permanecen explícitamente con su nombre original en cada uno de los contextos.
+
+```{r}
+tibble(
+  Contexto = c("Original", "Clarificado", "Reducido"),
+  Diagnosticos = c(
+    sum(atributos_dx %in% fc_final$attributes),
+    sum(atributos_dx %in% fc_clarificado$attributes),
+    sum(atributos_dx %in% fc_reducido$attributes)
+  ),
+  Recomendaciones = c(
+    sum(atributos_rec %in% fc_final$attributes),
+    sum(atributos_rec %in% fc_clarificado$attributes),
+    sum(atributos_rec %in% fc_reducido$attributes)
+  )
+) |>
+  kable(
+    caption = "Conservación explícita de diagnósticos y recomendaciones terapéuticas"
+  )
+```
+
+Observamos que, tras la clarificación, únicamente permanecen 3 diagnósticos y 8 recomendaciones terapéuticas con su nombre original, mientras que tras la reducción permanecen 0 diagnósticos y 6 recomendaciones.
+
+Esto no significa que hayamos perdido toda esta información clínica. En el contexto clarificado, algunos de estos atributos se encuentran agrupados en clases de equivalencia, mientras que la reducción elimina además aquellos que pueden obtenerse mediante intersecciones de otros atributos.
+
+Sin embargo, trabajar con el contexto reducido puede dificultar la interpretación clínica de los conceptos y las implicaciones. Por ello, **priorizaremos el contexto clarificado**, siempre que su coste computacional sea **asumible**.
+
+Para comprobar si la eliminación de un atributo supone una pérdida de información, recuperamos la recomendación `REC_Restrict_Fluids_Early_Vasopressors`, que ha sido eliminada durante la reducción.
+
+A partir del contexto original, comprobamos si su extensión coincide exactamente con la intersección de las extensiones de `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`.
+
+```{r}
+extension_rec <- mat_final[
+  , "REC_Restrict_Fluids_Early_Vasopressors"
+] == 1
+
+extension_reconstruida <-
+  (mat_final[, "Lactate_mmol_L >= 2"] == 1) &
+  (mat_final[, "LAB_NTproBNP_Elevated"] == 1)
+
+tibble(
+  Extension = c("Original", "Reconstruida"),
+  Pacientes = c(
+    sum(extension_rec),
+    sum(extension_reconstruida)
+  )
+) |>
+  kable(caption = "Reconstrucción de la recomendación terapéutica")
+```
+```{r}
+cat(
+  "¿Coinciden exactamente las extensiones?",
+  all(extension_rec == extension_reconstruida),
+  "\n"
+)
+```
+Comprobamos que la extensión original de `REC_Restrict_Fluids_Early_Vasopressors` coincide exactamente con la intersección de las extensiones de `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`.
+
+Por tanto, aunque este atributo haya sido eliminado durante la reducción matemática, podemos recuperar su información a partir de otros atributos dentro de nuestro histórico.
+
+Sin embargo, esto introduce una **dificultad adicional**, ya que tendríamos que reconstruir los atributos eliminados para poder interpretar determinados conceptos y recomendaciones terapéuticas. Esto **refuerza nuestra preferencia por trabajar con el contexto clarificado**.
+
+##### Comparación del coste computacional
+
+Una vez estudiadas las dimensiones de los distintos contextos y la conservación de la información clínica, vamos a comprobar si la clarificación y la reducción permiten mejorar los tiempos de extracción de conceptos formales e implicaciones.
+
+Para ello, utilizaremos `system.time()` para medir el tiempo de ejecución de cada operación. Además, utilizamos `save_concepts = FALSE` durante la extracción de implicaciones para evitar calcular nuevamente los conceptos formales y poder medir el coste computacional de ambas operaciones por separado.
+
+**Contexto original**
+
+```{r}
+tiempo_conceptos_original <- system.time({
+  fc_final$find_concepts()
+})
+
+tiempo_implicaciones_original <- system.time({
+  fc_final$find_implications(save_concepts = FALSE)
+})
+
+cat("Número de conceptos:", fc_final$concepts$size(), "\n")
+cat("Tiempo de extracción:", tiempo_conceptos_original["elapsed"], "segundos\n\n")
+
+cat("Número de implicaciones:", fc_final$implications$cardinality(), "\n")
+cat("Tiempo de extracción:", tiempo_implicaciones_original["elapsed"], "segundos\n")
+```
+
+**Contexto clarificado**
+
+```{r}
+tiempo_conceptos_clarificado <- system.time({
+  fc_clarificado$find_concepts()
+})
+
+tiempo_implicaciones_clarificado <- system.time({
+  fc_clarificado$find_implications(save_concepts = FALSE)
+})
+
+cat("Número de conceptos:", fc_clarificado$concepts$size(), "\n")
+cat("Tiempo de extracción:", tiempo_conceptos_clarificado["elapsed"], "segundos\n\n")
+
+cat("Número de implicaciones:", fc_clarificado$implications$cardinality(), "\n")
+cat("Tiempo de extracción:", tiempo_implicaciones_clarificado["elapsed"], "segundos\n")
+```
+
+**Contexto reducido**
+
+```{r}
+tiempo_conceptos_reducido <- system.time({
+  fc_reducido$find_concepts()
+})
+
+tiempo_implicaciones_reducido <- system.time({
+  fc_reducido$find_implications(save_concepts = FALSE)
+})
+
+cat("Número de conceptos:", fc_reducido$concepts$size(), "\n")
+cat("Tiempo de extracción:", tiempo_conceptos_reducido["elapsed"], "segundos\n\n")
+
+cat("Número de implicaciones:", fc_reducido$implications$cardinality(), "\n")
+cat("Tiempo de extracción:", tiempo_implicaciones_reducido["elapsed"], "segundos\n")
+```
+
+```{r}
+comparativa_coste <- tibble(
+  Contexto = c("Original", "Clarificado", "Reducido"),
+
+  Objetos = c(
+    length(fc_final$objects),
+    length(fc_clarificado$objects),
+    length(fc_reducido$objects)
+  ),
+
+  Atributos = c(
+    length(fc_final$attributes),
+    length(fc_clarificado$attributes),
+    length(fc_reducido$attributes)
+  ),
+
+  Conceptos = c(
+    fc_final$concepts$size(),
+    fc_clarificado$concepts$size(),
+    fc_reducido$concepts$size()
+  ),
+
+  Tiempo_conceptos = c(
+    tiempo_conceptos_original["elapsed"],
+    tiempo_conceptos_clarificado["elapsed"],
+    tiempo_conceptos_reducido["elapsed"]
+  ),
+
+  Implicaciones = c(
+    fc_final$implications$cardinality(),
+    fc_clarificado$implications$cardinality(),
+    fc_reducido$implications$cardinality()
+  ),
+
+  Tiempo_implicaciones = c(
+    tiempo_implicaciones_original["elapsed"],
+    tiempo_implicaciones_clarificado["elapsed"],
+    tiempo_implicaciones_reducido["elapsed"]
+  )
+)
+
+comparativa_coste |>
+  kable(
+    digits = 2,
+    caption = "Comparación del coste computacional de los contextos formales (tiempos en segundos)"
+  )
+```
+
+En primer lugar, comprobamos experimentalmente que tanto la clarificación como la reducción matemática conservan el **número de conceptos formales**, obteniendo exactamente 77.169 conceptos en los tres contextos, tal y como establece la teoría.
+
+En cuanto al **tiempo de extracción de conceptos**, apenas encontramos diferencias entre los tres contextos, siendo inferior a 0,15 segundos en todos ellos.
+
+Sin embargo, sí observamos diferencias en la **extracción de implicaciones**:
+
+- La **clarificación** reduce el tiempo de ejecución de 6,41 a 3,52 segundos (45,09 %).
+- La **reducción** disminuye este tiempo hasta los 2,75 segundos (57,10 % respecto al contexto original).
+
+También observamos una ligera disminución en el número de implicaciones, pasando de 7.196 en el contexto original a 7.164 en el reducido, debido a la agrupación y eliminación de atributos.
+
+Aunque el contexto reducido presenta el menor tiempo de extracción de implicaciones, la diferencia respecto al contexto clarificado es de únicamente 0,77 segundos. Teniendo en cuenta esta pequeña diferencia y las dificultades adicionales de interpretación clínica que introduce la reducción, consideramos preferible trabajar con el **contexto clarificado**.
+
+##### Restricción mediante subcontextos clínicos
+
+Aunque la extracción de conceptos e implicaciones sobre el contexto completo resulta computacionalmente viable, la existencia de **77.169 conceptos** dificulta la interpretación y representación del retículo.
+
+Por ello, vamos a estudiar una estrategia adicional basada en la **selección de atributos clínicos**, manteniendo los 7.500 pacientes originales.
+
+Construimos dos subcontextos:
+
+- Un subcontexto formado únicamente por los **diagnósticos** (`DX_`).
+- Un subcontexto formado por los **diagnósticos** y las **recomendaciones terapéuticas** (`DX_` y `REC_`).
+
+```{r}
+fc_dx <- FormalContext$new(
+  mat_final[, atributos_dx, drop = FALSE]
+)
+
+fc_dx_rec <- FormalContext$new(
+  mat_final[, c(atributos_dx, atributos_rec), drop = FALSE]
+)
+```
+
+Calculamos los conceptos formales y las implicaciones de ambos subcontextos, midiendo nuevamente los tiempos de ejecución.
+
+```{r}
+tiempo_conceptos_dx <- system.time({
+  fc_dx$find_concepts()
+})
+
+tiempo_implicaciones_dx <- system.time({
+  fc_dx$find_implications(save_concepts = FALSE)
+})
+
+tiempo_conceptos_dx_rec <- system.time({
+  fc_dx_rec$find_concepts()
+})
+
+tiempo_implicaciones_dx_rec <- system.time({
+  fc_dx_rec$find_implications(save_concepts = FALSE)
+})
+
+comparativa_final <- bind_rows(
+  comparativa_coste,
+
+  tibble(
+    Contexto = c("Diagnósticos", "Diagnósticos y tratamientos"),
+
+    Objetos = c(
+      length(fc_dx$objects),
+      length(fc_dx_rec$objects)
+    ),
+
+    Atributos = c(
+      length(fc_dx$attributes),
+      length(fc_dx_rec$attributes)
+    ),
+
+    Conceptos = c(
+      fc_dx$concepts$size(),
+      fc_dx_rec$concepts$size()
+    ),
+
+    Tiempo_conceptos = c(
+      tiempo_conceptos_dx["elapsed"],
+      tiempo_conceptos_dx_rec["elapsed"]
+    ),
+
+    Implicaciones = c(
+      fc_dx$implications$cardinality(),
+      fc_dx_rec$implications$cardinality()
+    ),
+
+    Tiempo_implicaciones = c(
+      tiempo_implicaciones_dx["elapsed"],
+      tiempo_implicaciones_dx_rec["elapsed"]
+    )
+  )
+)
+
+comparativa_final |>
+  kable(
+    digits = 3,
+    caption = "Comparación de las estrategias de reducción y restricción del contexto"
+  )
+```
+
+A diferencia de la clarificación y la reducción matemática, la **selección de subcontextos** modifica considerablemente el número de conceptos formales e implicaciones:
+
+- Al trabajar únicamente con los diagnósticos, pasamos de 77.169 a 22 conceptos y de 7.196 a 42 implicaciones.
+- Al incorporar también las recomendaciones terapéuticas, obtenemos 39 conceptos y 66 implicaciones.
+
+Además, los tiempos de ejecución son prácticamente despreciables en ambos subcontextos. Esta estrategia nos permite obtener retículos mucho más fáciles de representar e interpretar, manteniendo los 7.500 pacientes originales, aunque prescindiendo de otros atributos clínicos como los síntomas, factores de riesgo y resultados analíticos.
+
+Para comprobar que la restricción del contexto permite conservar fenotipos clínicos relevantes, recuperamos el perfil híbrido identificado anteriormente, formado por `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`.
+
+Calculamos su extensión y su cierre en los dos subcontextos.
+
+```{r}
+D <- Set$new(attributes = fc_dx$attributes)
+
+D$assign(
+  DX_Septic_Shock = 1,
+  DX_Decompensated_Heart_Failure = 1
+)
+
+D_prime <- fc_dx$extent(D)
+D_double_prime <- fc_dx$intent(D_prime)
+
+cat("Número de pacientes:", sum(D_prime$get_vector()), "\n\n")
+print(D_double_prime)
+```
+
+```{r}
+E <- Set$new(attributes = fc_dx_rec$attributes)
+
+E$assign(
+  DX_Septic_Shock = 1,
+  DX_Decompensated_Heart_Failure = 1
+)
+
+E_prime <- fc_dx_rec$extent(E)
+E_double_prime <- fc_dx_rec$intent(E_prime)
+
+cat("Número de pacientes:", sum(E_prime$get_vector()), "\n\n")
+print(E_double_prime)
+```
+Comprobamos que en ambos subcontextos conseguimos identificar el fenotipo híbrido de 111 pacientes que habíamos descubierto anteriormente.
+
+Sin embargo, al trabajar con el subcontexto de diagnósticos y recomendaciones terapéuticas, recuperamos también los tratamientos `REC_IV_Broad_Spectrum_Antibiotics` y `REC_Restrict_Fluids_Early_Vasopressors`.
+
+Por tanto, hemos conseguido pasar de un retículo de 77.169 conceptos a uno de únicamente 39, conservando la información diagnóstica y terapéutica de este fenotipo híbrido, aunque prescindiendo de los síntomas y resultados analíticos.
+
+##### Elección final de la estrategia
+
+Tras los experimentos realizados, hemos comprobado que no existe un problema importante de tiempo de ejecución, ya que incluso podemos extraer los conceptos e implicaciones del contexto original en pocos segundos. La principal dificultad está en interpretar y representar un retículo formado por 77.169 conceptos.
+
+Por ello, utilizaremos los distintos contextos en función de nuestro objetivo:
+
+- **Contexto original (`fc_final`):** lo conservaremos para poder recuperar toda la información clínica de los pacientes y calcular los soportes reales.
+
+- **Contexto clarificado (`fc_clarificado`):** será nuestro contexto principal para el estudio de conceptos e implicaciones. Nos permite trabajar con un contexto de menores dimensiones, conservando la estructura del retículo y sin tener que reconstruir los atributos eliminados durante la reducción matemática.
+
+- **Contexto reducido (`fc_reducido`):** lo hemos utilizado para estudiar las ventajas de la reducción matemática. Aunque ofrece mejores tiempos de ejecución, la diferencia respecto al clarificado es pequeña y dificulta la interpretación de algunos atributos clínicos.
+
+- **Subcontexto de diagnósticos (`fc_dx`):** nos permite estudiar de forma sencilla las relaciones entre las distintas patologías y la coexistencia de varias de ellas.
+
+- **Subcontexto de diagnósticos y recomendaciones (`fc_dx_rec`):** lo utilizaremos principalmente para representar el retículo e identificar e interpretar fenotipos puros e híbridos, incluyendo los tratamientos que comparten estos pacientes.
+
+Es importante destacar que los subcontextos no sustituyen al contexto completo. Por ejemplo, al trabajar únicamente con diagnósticos y tratamientos, no podemos descubrir implicaciones que relacionen síntomas con diagnósticos, ya que hemos excluido estos atributos.
+
+La idea es utilizar estos subcontextos para identificar los **fenotipos clínicos** de forma más sencilla y, posteriormente, recurrir al contexto original si queremos conocer con mayor detalle los síntomas, factores de riesgo y resultados analíticos que comparten esos pacientes.
+
+#### 1.3.3 Extracción de conceptos formales e implicaciones
+
+Una vez seleccionada nuestra estrategia de trabajo, vamos a analizar los conceptos formales y las implicaciones obtenidos sobre el contexto clarificado.
+
+En el apartado anterior ya hemos realizado su extracción, obteniendo un total de 77.169 conceptos formales y 7.172 implicaciones.
+
+##### Conceptos formales
+
+Comenzamos analizando los dos conceptos extremos del retículo: el supremo y el ínfimo.
+
+```{r}
+concepto_supremo <- fc_clarificado$concepts$top()
+concepto_infimo <- fc_clarificado$concepts$bottom()
+
+soportes_conceptos <- fc_clarificado$concepts$support()
+
+idx_supremo <- which.max(soportes_conceptos)
+idx_infimo <- which.min(soportes_conceptos)
+
+# Tabla resumen, mostrar el supremo es demasiado
+tibble(
+  Concepto = c("Supremo", "Ínfimo"),
+  Objetos = c(
+    sum(fc_clarificado$concepts$extents()[, idx_supremo]),
+    sum(fc_clarificado$concepts$extents()[, idx_infimo])
+  ),
+  Atributos = c(
+    sum(fc_clarificado$concepts$intents()[, idx_supremo]),
+    sum(fc_clarificado$concepts$intents()[, idx_infimo])
+  ),
+  Soporte = soportes_conceptos[c(idx_supremo, idx_infimo)]
+) |>
+  kable(caption = "Conceptos extremos del retículo")
+```
+
+Observamos que:
+
+- El **supremo** contiene los 4.437 objetos del contexto clarificado, pero ningún atributo, ya que no existe ningún rasgo clínico compartido por todos ellos. Su soporte es 1.
+
+- El **ínfimo** contiene los 72 atributos del contexto clarificado, pero ningún objeto, ya que no existe ningún paciente que presente todos estos atributos simultáneamente. Su soporte es 0.
+
+Entre estos dos extremos se encuentran los restantes conceptos formales, que representan grupos de pacientes con distintos conjuntos de atributos compartidos.
+
+**Análisis de los conceptos intermedios**
+
+Una vez estudiados los conceptos extremos del retículo, analizamos las características generales de los conceptos obtenidos.
+
+```{r}
+extensiones <- fc_clarificado$concepts$extents()
+intenciones <- fc_clarificado$concepts$intents()
+
+datos_conceptos <- tibble(
+  Concepto = seq_len(fc_clarificado$concepts$size()),
+  Objetos = colSums(extensiones),
+  Atributos = colSums(intenciones),
+  Soporte = Objetos / length(fc_clarificado$objects)
+)
+
+summary(datos_conceptos)
+```
+
+Observamos que predominan los conceptos formales con extensiones pequeñas, ya que el 50 % contiene como máximo 10 objetos y el 75 % como máximo 22.
+
+En cuanto a las intenciones, encontramos una media de **12,24 atributos por concepto**.
+
+Por tanto, gran parte de los conceptos obtenidos representa grupos pequeños de perfiles clínicos que comparten un número considerable de atributos.
+
+```{r}
+ggplot(datos_conceptos, aes(x = Atributos, y = Objetos)) +
+  geom_point(alpha = 0.2) +
+  labs(
+    title = "Relación entre la intención y la extensión",
+    x = "Número de atributos",
+    y = "Número de objetos"
+  ) +
+  theme_minimal()
+```
+
+La gráfica ilustra la propiedad de antimonotonía de los operadores de derivación de Galois estudiada en clase: al añadir atributos a un conjunto, su extensión disminuye o se mantiene, y viceversa.
+
+También podemos identificar los dos conceptos extremos del retículo, el supremo en la parte superior izquierda y el ínfimo en la parte inferior derecha.
+
+Dado el elevado número de conceptos obtenidos, posteriormente centraremos nuestro análisis en aquellos que tengan un mayor interés clínico, especialmente los relacionados con fenotipos puros e híbridos.
+
+##### Base canónica de implicaciones de Duquenne-Guigues
+
+A diferencia de las reglas de asociación, las implicaciones obtenidas mediante FCA representan relaciones que se cumplen de forma exacta dentro del contexto formal.
+
+La base canónica de Duquenne-Guigues constituye un conjunto mínimo y completo de implicaciones a partir del cual podemos deducir todas las implicaciones válidas del contexto.
+
+Comenzamos inspeccionando las cinco primeras implicaciones obtenidas.
+
+```{r}
+cat("Número de implicaciones:",
+    fc_clarificado$implications$cardinality(), "\n\n")
+
+print(fc_clarificado$implications[1:5])
+```
+```{r}
+sum(
+  mat_final[, "DX_Decompensated_Heart_Failure"] &
+  mat_final[, "DX_Acute_Ischemic_Stroke"]
+)
+```
+Entre las primeras implicaciones encontramos algunas fácilmente interpretables, como la relación entre `DX_Diabetic_Ketoacidosis` y `RF_Diabetes_Mellitus`.
+
+Sin embargo, llama la atención la tercera implicación, cuyo antecedente incluye `DX_Decompensated_Heart_Failure` y `DX_Acute_Ischemic_Stroke`, mientras que su consecuente contiene todos los atributos restantes del contexto.
+
+Esto se debe a que **no existe ningún paciente que presente simultáneamente ambos diagnósticos en nuestro histórico**. Por tanto, aunque esta implicación sea matemáticamente válida, no tiene utilidad directa como recomendación clínica.
+
+**Simplificación de las implicaciones**
+
+Aplicamos reglas de equivalencia para simplificar las implicaciones, manteniendo su capacidad deductiva.
+
+```{r}
+n_antes <- fc_clarificado$implications$cardinality()
+tam_antes <- fc_clarificado$implications$size()
+
+tiempo_simplificacion <- system.time({
+  fc_clarificado$implications$apply_rules(
+    rules = c("composition", "generalization", "simplification")
+  )
+})
+
+n_despues <- fc_clarificado$implications$cardinality()
+tam_despues <- fc_clarificado$implications$size()
+
+tibble(
+  Estado = c("Antes", "Después"),
+  Implicaciones = c(n_antes, n_despues),
+  Media_LHS = c(
+    mean(tam_antes[, "LHS"]),
+    mean(tam_despues[, "LHS"])
+  ),
+  Media_RHS = c(
+    mean(tam_antes[, "RHS"]),
+    mean(tam_despues[, "RHS"])
+  )
+) |>
+  kable(
+    digits = 2,
+    caption = "Efecto de la simplificación de las implicaciones"
+  )
+
+cat("Tiempo de simplificación:",
+    tiempo_simplificacion["elapsed"], "segundos\n")
+```
+
+Tras aplicar las reglas de equivalencia, observamos que el número de implicaciones se mantiene en 7.172, lo cual era esperable, ya que la base canónica de Duquenne-Guigues es mínima en cardinalidad.
+
+Sin embargo, conseguimos reducir el número medio de atributos del antecedente de 10,91 a 5,31 (51,33 %), mientras que el tamaño medio del consecuente permanece constante.
+
+Por tanto, mediante esta simplificación conseguimos implicaciones más fáciles de interpretar sin perder capacidad deductiva, con un coste computacional de 15,81 segundos.
+
+**Relación entre las implicaciones y las reglas de asociación**
+
+Convertimos la base de implicaciones simplificada al formato de `arules`, lo que nos permitirá analizar estas relaciones mediante las medidas de interés estudiadas en el apartado anterior.
+
+```{r}
+implicaciones_arules <- fc_clarificado$implications$to_arules()
+
+implicaciones_core <- implicaciones_arules
+
+quality(implicaciones_core) <- quality(implicaciones_arules)[,
+  c("support", "confidence", "lift", "count")
+]
+
+summary(implicaciones_core)
+```
+
+De las 7.172 implicaciones obtenidas, 6.926 (96,57 %) presentan una confianza del 100 %, mientras que las 246 restantes (3,43 %) tienen soporte nulo y, por tanto, su confianza no está definida. Estas últimas son matemáticamente válidas, pero sus antecedentes corresponden a combinaciones de atributos que no aparecen en ningún paciente de nuestro histórico, por lo que no las utilizaremos directamente para recomendar tratamientos. También destaca el bajo soporte de gran parte de las implicaciones, con una mediana del 0,09 %, equivalente a únicamente 4 objetos del contexto clarificado.
+
+```{r}
+implicaciones_core |>
+  sort(by = "support", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Entre las implicaciones con mayor soporte podemos distinguir dos tipos:
+
+- **Implicaciones derivadas del escalado conceptual:** como `SpO2_pct <= 87` → `SpO2_pct <= 91` o `Age_Years >= 80` → `Age_Years >= 65`. Estas relaciones son esperables, ya que se deben a la propia definición de los atributos durante el escalado.
+
+- **Implicaciones clínicas:** como la relación entre `SYM_Productive_Cough` y `LAB_CRP_Elevated` con `DX_Bacterial_Pneumonia` y `REC_IV_Broad_Spectrum_Antibiotics`. En nuestro contexto, los 1.158 objetos que cumplen el antecedente presentan también ambos atributos del consecuente.
+
+#### 1.3.4 Fenotipado clínico
+
+Una vez estudiados los conceptos formales y las implicaciones, vamos a centrarnos en la identificación e interpretación de los fenotipos clínicos presentes en nuestro histórico.
+
+Para ello, recuperamos los subcontextos construidos durante el estudio de escalabilidad, que nos permitirán representar los retículos mediante diagramas de Hasse y estudiar las relaciones entre las distintas patologías.
+
+##### Representación del retículo de conceptos
+
+Comenzamos representando el retículo obtenido a partir del subcontexto de diagnósticos (`fc_dx`), formado por 22 conceptos formales.
+
+```{r}
+#| fig-width: 14
+#| fig-height: 9
+
+fc_dx$concepts$plot(mode = "attributes")
+```
+
+En el retículo podemos observar cómo los conceptos que contienen determinados diagnósticos se relacionan con otros más específicos en los que coexisten varias patologías.
+
+Por ejemplo, encontramos conceptos que combinan `DX_Septic_Shock` con `DX_Decompensated_Heart_Failure`, así como otros que incorporan hasta cuatro diagnósticos.Aunque la restricción del contexto ha facilitado considerablemente la representación, sigue siendo difícil interpretar todas las relaciones de forma simultánea. Por ello, extraeremos **subretículos** para estudiar determinados perfiles clínicos con mayor detalle.
+
+A continuación, incorporamos las recomendaciones terapéuticas mediante el subcontexto `fc_dx_rec`, obteniendo un retículo más detallado formado por 39 conceptos.
+
+```{r}
+#| fig-width: 16
+#| fig-height: 10
+
+fc_dx_rec$concepts$plot(mode = "attributes")
+```
+
+Al incorporar las recomendaciones terapéuticas al retículo, podemos observar cómo pacientes con un mismo diagnóstico pueden pertenecer a conceptos diferentes en función del tratamiento registrado.
+
+Por ejemplo, para `DX_Pulmonary_Embolism` encontramos dos ramas relacionadas con la administración y la restricción de la anticoagulación, recuperando uno de los **conflictos clínicos** estudiados en el apartado de reglas de asociación.
+
+Sin embargo, la incorporación de los tratamientos también aumenta la **complejidad visual** del retículo, por lo que resulta conveniente extraer **subretículos** para estudiar determinados perfiles clínicos de forma más aislada.
+
+A partir de los retículos anteriores, vamos a identificar e interpretar dos tipos de fenotipos clínicos:
+
+- **Fenotipos puros:** pacientes que presentan una única patología registrada.
+- **Fenotipos híbridos:** pacientes que presentan simultáneamente varias patologías (comorbilidades).
+
+Para facilitar su estudio, extraeremos distintos subretículos. La selección de estos se realizará a partir de los resultados obtenidos en las reglas de asociación y de las relaciones observadas en los retículos anteriores.
+
+##### Identificación e interpretación de fenotipos puros
+
+Comenzamos estudiando `DX_Pulmonary_Embolism`, ya que durante el análisis de las reglas de asociación encontramos dos recomendaciones terapéuticas diferentes para esta patología, dependiendo de la presencia de una hemorragia activa.
+
+Extraemos el subretículo generado por este diagnóstico y las dos recomendaciones terapéuticas relacionadas con el conflicto de la anticoagulación.
+
+```{r}
+c_embolia <- fc_dx_rec$att_concept(
+  "DX_Pulmonary_Embolism"
+)
+
+c_anticoagulacion <- fc_dx_rec$att_concept(
+  "REC_CT_Angiogram_Anticoagulation"
+)
+
+c_evitar_anticoagulacion <- fc_dx_rec$att_concept(
+  "REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy"
+)
+
+sub_embolia <- fc_dx_rec$concepts$sublattice(
+  c_embolia,
+  c_anticoagulacion,
+  c_evitar_anticoagulacion
+)
+
+cat("Número de conceptos del subretículo:",
+    sub_embolia$size(), "\n")
+```
+
+```{r}
+#| fig-width: 12
+#| fig-height: 8
+
+sub_embolia$plot(mode = "attributes")
+```
+
 ## 2. Cuestión de investigación
 
 ## 3. Aplicación interactiva Shiny y despliegue
 
 ## 4. Bitácora y auditoría crítica del uso de la IA
+
+La inteligencia artificial ha tenido un papel relevante en la estructuración, organización y maquetación del documento. La estrategia seguida consistió en realizar primero todos los experimentos y redactar un borrador inicial, y una vez asentadas las ideas, y con el apoyo de la IA, se depuraron tanto el texto como el código en la memoria para evitar alargarla en exceso. Esto ha dado lugar a una división en apartados y subapartados que facilita el seguimiento del código y de las explicaciones, permitiendo mantener siempre el hilo conductor de cada fase y su objetivo final.
 
 ### 4.1 Histórico trazable de prompts e iteraciones
 
@@ -1291,23 +2172,23 @@ No se incluyen en este histórico los prompts dedicados exclusivamente al format
 
 #### 4.1.1 Histórico de la preparación de datos
 
--   **Prompt: Tengo que preparar datos, consultar datos ausentes y un escalado conceptual, que es lo más importante que deba tener en cuenta? Y cómo puedo hacerlo de la mejor forma posible en R, voy a trabajar con tidyverse, arules y fcaR, muéstrame código de ejemplo.**
+- **Prompt: Tengo que preparar datos, consultar datos ausentes y un escalado conceptual, que es lo más importante que deba tener en cuenta? Y cómo puedo hacerlo de la mejor forma posible en R, voy a trabajar con tidyverse, arules y fcaR, muéstrame código de ejemplo.**
 
 Me ha propuesto un flujo de trabajo bastante completo, primero gestionar los valores aunsentes (NA), luego aplicar el escalado conceptual a cada tipo de varialbe usando `tidiverse` para poder analizar los mismos datos tanto con `fcaR`como con `arules`. También me ha mostrado bastante código que he modificado levemente para mi caso.
 
--   **Prompt: Quiero hacer una tabla elegante en R, como puedo hacerlo?**
+- **Prompt: Quiero hacer una tabla elegante en R, como puedo hacerlo?**
 
 Me ha mostrado algunos comandos de kable, y también he añadido el paquete `kableExtra` para que las tablas comparativas sea más atractivas.
 
--   **Prompt: He obtenido los siguientes valores, junto a el máximo y el mínimo, pero no tengo conocimientos médicos por lo que no entiendo si son valores normales o anormales, explicame cada valor y si es un valor normal**
+- **Prompt: He obtenido los siguientes valores, junto a el máximo y el mínimo, pero no tengo conocimientos médicos por lo que no entiendo si son valores normales o anormales, explicame cada valor y si es un valor normal**
 
 Me ha explicado cada valor de la tabla, como por ejemplo que significa que la tensión sistólica esté entre 68 mmHg - 216 mmHg. Con esta ayuda he escrito la explicación de la tabla.
 
--   **Prompt: Tengo que comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos (clinical_episodes_wide.csv y clinical_transactions_long.csv.), pero no entiendo bien que se está pidiendo o como hacerlo exactamente**
+- **Prompt: Tengo que comprobar si existen duplicidades, inconsistencias o redundancias entre ambos formatos (clinical_episodes_wide.csv y clinical_transactions_long.csv.), pero no entiendo bien que se está pidiendo o como hacerlo exactamente**
 
 La IA me mostró distitnas formas de hacerlo y que se está pidiendo exactamente en este contexto, uso bastante código generado por ella.
 
--   **Prompt: Tengo 9 variables que tengo que discretizar dentro de rango que tengan sentido, no tengo conocimientos medicos asi que no se como hacerlo, te voy a pasar las variables y me dices que rangos son logicos: ... (variables continuas)**
+- **Prompt: Tengo 9 variables que tengo que discretizar dentro de rango que tengan sentido, no tengo conocimientos medicos asi que no se como hacerlo, te voy a pasar las variables y me dices que rangos son logicos: ... (variables continuas)**
 
 Me devolvió los rangos que he usado finalmente para discretizar las variables.
 
@@ -1327,7 +2208,6 @@ La IA me explicó que, con el escalado realizado, no podemos distinguir entre un
 
 La IA me propuso mantener los 4 apartados pero cambiarles el nombre y dividirlo en subapartados.
 
-
 - **Prompt: No pondria una longitud maxima de 4 atributos en la primera extracción, qué piensas?**
 
 Inicialmente, la IA propuso limitar la longitud máxima de las reglas mediante `maxlen = 4`. Decidí no establecer esta restricción explícitamente para comprobar primero qué resultados obteníamos con una extracción básica.
@@ -1340,23 +2220,41 @@ La IA me explicó la necesidad de distinguir entre los atributos disponibles en 
 
 La IA me ayudó a entender cómo al añadir un atributo al antecedente puede modificar una recomendación terapéutica. Desarrollamos dos experimentos relacionados con la hemorragia activa y el edema pulmonar, cuyos resultados servirán para diseñar el sistema de recomendación.
 
+#### 4.1.3 Histórico de análisis Formal de Conceptos
+
+Similar al apartado anterior, tengo dominio en este tema, por lo que el papel de la IA se ha reducido a estilizar tablas, ayudarme con la redacción de conclusiones y tareas secundarias, su rol ha sido principalmente el de explicarme conceptos que no entendía.
+
+- **Prompt: "Construye el contexto formal clínico y utilízalo para descubrir conceptos formales (clústeres exactos de pacientes y rasgos) e implicaciones", me piden esto en el enunciado a que se refiere con clsutere exactos de pacientes y rasgos?**
+
+La IA me puso ejemplo y me explicó a que se estaba refiriendo exactamente el enunciado, ya que me imaginaba cual era la idea pero quería asegurarme de estar haciéndolo correctamente.
+
+- **Como puedo contar el tiempo en R, dame el comando y explicamelo**
+
+La IA me explicó como usar el comando `system.time` y como integrarlo en el código que tenía hecho.
+
+- **Prompt: Me piden que haga esto, "partición por unidades clínicas o niveles de triaje, o selección de subcontextos", que se refiere exactamente, dame ejemplos**
+
+Me ha mostrado ejemplos de una partición por unidades clínicas, triajes o subcontextos. Esto me ha ayudado a organizar los siguientes apartados.
+
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
--   La IA propuso tratar los datos ausentes asignando una etiqueta del estilo `Troponina_NA = TRUE`, que indica si el valor es `NA`, pero esto generaría muchas reglas sin valor ya que es muy común tener ciertos valores como `NA`.
+- La IA propuso tratar los datos ausentes asignando una etiqueta del estilo `Troponina_NA = TRUE`, que indica si el valor es `NA`, pero esto generaría muchas reglas sin valor ya que es muy común tener ciertos valores como `NA`.
 
--   Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
+- Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
 
-- En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo. 
+- En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo.
 
 - Al discutir los resultados, la IA sugirió centrarnos en representar las reglas con mayor lift argumentando que era la métrica más relevante. El problema es que no detectaba que ese lift estaba disparado simplemente porque las reglas tenían un soporte muy bajo, es decir, correspondían a casos muy poco frecuentes.
 
 - Al pedir a la IA que me ayude a organizar el documento tendía a fragmentar demasiado los apartados, por lo que simplemente se limitó a ayudarme a nombrarlos.
 
+- En el apartado de `Estudio de escalabilidad y tratabilidad computacional` dentro de la sección de FCA, me hacía falta realizar varios experimentos para comparar el tiempo de ejecución, le pedí a la IA el código ya que esto no lo había hecho antes, pero el código que me daba era extremadamente largo, y complejo. Por mucho que le explicase que el código que me estaba dando estaba hecho para conceptos formales muchos más grandes que el mio, seguía complicando el código de una forma u otra, al final le pedí solo el comando para medir tiempo en R, e hice todo el resto solo, obteniendo los resultados que quería.
+
 ### 4.3 Aportación personal y dirección incremental
 
--   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar vairas etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
+- En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar vairas etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
 
--   Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
+- Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
 
 - El código ha sido escrito la gran parte por mí, la forma de programar de la IA es bastante distinta a la vista en clase, por lo que he preferido entender bien el código.
 
@@ -1368,6 +2266,4 @@ La IA me ayudó a entender cómo al añadir un atributo al antecedente puede mod
 
 - En general la organización del apartado de reglas de asociación, y el código han sido dirigidos y escritos por mí, también la interpretación de las medidas de interés.
 
-
-
-
+- En FCA he dirigido los experimentos para seleccionar el contexto sobre el que se va a trabajar, he comprobado los tiempos, conceptos, implicaciones, objetos, etc. Y con esa información he tomado todas las decisiones de la sección.
