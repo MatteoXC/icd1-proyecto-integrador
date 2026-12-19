@@ -1279,6 +1279,1547 @@ Si el sistema devuelve todos los consecuentes de las reglas que cumple el pacien
 
 Además, las reglas de excepción de ambos casos presentan soportes del 1,07 % y del 1,21 %, respectivamente, lo que justifica haber reducido el soporte mínimo al 1 %, ya que con un soporte del 5 % no habríamos podido extraerlas.
 
+### 1.4 Sistema de recomendación incremental
+
+Una vez estudiadas las reglas de asociación y las implicaciones mediante FCA, vamos a utilizar el conocimiento obtenido en ambos apartados para construir un sistema de recomendación capaz de proponer diagnósticos y tratamientos a partir de la información disponible en triaje.
+
+Para ello, seguiremos un enfoque incremental. Comenzaremos con una **primera versión** basada **exclusivamente en FCA** y analizaremos su comportamiento sobre los 15 nuevos pacientes. A partir de las limitaciones encontradas, desarrollaremos una **segunda versión** que incorpore también las **reglas de asociación** y mecanismos de control de conflictos e incertidumbre.
+
+#### 1.4.1 Primera versión del recomendador (FCA)
+
+**Preparación de los pacientes de triaje**
+
+Recuperamos el escalado conceptual realizado durante la preparación de los datos y añadimos los atributos binarios correspondientes a los antecedentes, síntomas y pruebas de laboratorio.
+
+De esta forma, cada nuevo paciente quedará representado mediante los mismos 68 atributos observables que utilizamos como antecedentes en el apartado de reglas de asociación.
+
+```{r}
+binarios <- setdiff(
+  atributos_lhs,
+  colnames(mat_num_triage)
+)
+
+mat_triage <- cbind(
+  mat_num_triage[df_triage$Case_ID, , drop = FALSE],
+  as.matrix(df_triage[, binarios])
+)
+
+mat_triage <- mat_triage[, atributos_lhs]
+
+mat_triage[is.na(mat_triage)] <- 0
+
+dim(mat_triage)
+```
+
+```{r}
+cat(
+  "Pacientes:", nrow(mat_triage), "\n",
+  "Atributos observables:", ncol(mat_triage), "\n",
+  "Valores NA:", sum(is.na(mat_triage)), "\n"
+)
+```
+
+**Implementación del recomendador V1**
+
+Para esta primera versión utilizaremos exclusivamente la inferencia exacta mediante FCA, aprovechando los operadores de derivación de Galois estudiados anteriormente.
+
+Partiendo del conjunto de atributos observables de un paciente ($B$), calcularemos su extensión ($B'$) y posteriormente su cierre ($B''$). De este último extraeremos los diagnósticos y recomendaciones terapéuticas que comparten todos los pacientes compatibles del histórico.
+
+Trabajaremos sobre el contexto formal original (`fc_final`) para conservar los nombres de los atributos clínicos y el número real de pacientes que respaldan cada resultado.
+
+```{r}
+recomendador_v1 <- function(paciente) {
+
+  # Atributos observables presentes en el paciente
+  atributos_activos <- names(paciente)[paciente == 1]
+
+  B <- Set$new(attributes = fc_final$attributes)
+
+  B$assign(
+    attributes = atributos_activos,
+    values = rep(1, length(atributos_activos))
+  )
+
+  # Extensión
+  B_prime <- fc_final$extent(B)
+
+  n_pacientes <- sum(B_prime$get_vector())
+
+  # Si no existen pacientes compatibles, nos abstenemos
+  if (n_pacientes == 0) {
+    return(list(
+      pacientes = 0,
+      diagnosticos = character(0),
+      tratamientos = character(0)
+    ))
+  }
+
+  # Cierre
+  B_double_prime <- fc_final$intent(B_prime)
+
+  cierre <- fc_final$attributes[
+    as.numeric(B_double_prime$get_vector()) == 1
+  ]
+
+  # Extraemos los diagnósticos y tratamientos
+  list(
+    pacientes = n_pacientes,
+    diagnosticos = intersect(cierre, atributos_dx),
+    tratamientos = intersect(cierre, atributos_rec)
+  )
+}
+```
+
+Es importante controlar aquellos casos en los que la extensión es vacía ($B' = \emptyset$), ya que, por definición de los operadores de Galois, su cierre contendría todos los atributos del contexto ($B'' = M$).
+
+Esto provocaría que nuestro recomendador devolviese todos los diagnósticos y tratamientos disponibles precisamente cuando no existe ningún paciente compatible en el histórico. Para evitarlo, hemos decidido que el sistema se abstenga de realizar recomendaciones en estos casos.
+
+Comenzamos comprobando el funcionamiento del recomendador sobre dos pacientes de triaje.
+
+```{r}
+recomendador_v1(mat_triage["TRIAGE_01", ])
+```
+
+```{r}
+recomendador_v1(mat_triage["TRIAGE_07", ])
+```
+
+En el caso de `TRIAGE_01`, encontramos 11 pacientes en el histórico que presentan todos sus atributos observables y que comparten tanto el diagnóstico `DX_Acute_Coronary_Syndrome` como la recomendación `REC_Primary_PCI_Catheterization`.
+
+Sin embargo, para `TRIAGE_07` no encontramos ningún paciente que presente simultáneamente todos sus atributos, por lo que el recomendador se abstiene de realizar una propuesta.
+
+Este segundo caso refleja una primera limitación de nuestra versión inicial. Aunque determinadas combinaciones de atributos puedan resultar informativas por separado, exigir que todos ellos aparezcan simultáneamente en algún paciente del histórico puede ser demasiado restrictivo.
+
+**Aplicación del recomendador V1 a los 15 pacientes**
+
+Una vez comprobado el funcionamiento de la función, aplicamos el recomendador a todos los pacientes de triaje para estudiar su comportamiento e identificar sus principales limitaciones.
+
+```{r}
+resultados_v1 <- lapply(
+  seq_len(nrow(mat_triage)),
+  function(i) recomendador_v1(mat_triage[i, ])
+)
+
+names(resultados_v1) <- rownames(mat_triage)
+```
+
+```{r}
+tabla_v1 <- tibble(
+  Paciente = names(resultados_v1),
+
+  Coincidencias = sapply(
+    resultados_v1, function(x) x$pacientes
+  ),
+
+  Diagnosticos = sapply(
+    resultados_v1,
+    function(x) paste(x$diagnosticos, collapse = ", ")
+  ),
+
+  Tratamientos = sapply(
+    resultados_v1,
+    function(x) paste(x$tratamientos, collapse = ", ")
+  )
+)
+
+tabla_v1 |>
+  mutate(
+    Diagnosticos = ifelse(Diagnosticos == "", "-", Diagnosticos),
+    Tratamientos = ifelse(Tratamientos == "", "-", Tratamientos)
+  ) |>
+  kable(
+    caption = "Resultados del recomendador V1 mediante FCA"
+  )
+```
+
+Observamos que el recomendador V1 ha conseguido proponer algún diagnóstico para **8 de los 15 pacientes (53,33 %)** y alguna recomendación terapéutica para **6 de ellos (40 %)**.
+
+Entre los resultados obtenidos destacan los siguientes casos:
+
+-   **`TRIAGE_03`**. Recuperamos el fenotipo híbrido estudiado en el apartado de FCA, formado por `DX_Acute_Kidney_Injury`, `DX_Decompensated_Heart_Failure` y `DX_Cardiorenal_Syndrome`, junto con sus correspondientes recomendaciones terapéuticas. En este caso, encontramos 50 pacientes que respaldan el resultado.
+
+-   **`TRIAGE_04` y `TRIAGE_11`**. Aunque encontramos 125 y 126 pacientes compatibles, respectivamente, únicamente conseguimos inferir el diagnóstico. Esto ocurre porque ninguno de los tratamientos está presente en todos los pacientes de sus respectivas extensiones.
+
+-   **`TRIAGE_09`**. Obtenemos tanto un diagnóstico como una recomendación terapéutica, aunque ambos están respaldados por únicamente dos pacientes. Nuestra primera versión no tiene en cuenta esta diferencia de representatividad a la hora de realizar recomendaciones.
+
+-   **`TRIAGE_13`**. A pesar de encontrar 125 pacientes compatibles, no conseguimos inferir ningún diagnóstico ni tratamiento común. Esto demuestra que disponer de un elevado número de coincidencias tampoco garantiza que podamos realizar una recomendación.
+
+Por último, encontramos seis pacientes (`TRIAGE_02`, `TRIAGE_05`, `TRIAGE_06`, `TRIAGE_07`, `TRIAGE_14` y `TRIAGE_15`) para los que la **extensión es vacía** y, por tanto, el sistema se **abstiene** de realizar cualquier recomendación.
+
+**Análisis de los casos sin coincidencias**
+
+Para entender por qué nuestro recomendador no ha conseguido proporcionar ninguna respuesta en estos seis casos, vamos a estudiar qué atributos presenta cada uno de ellos y de qué información carecemos.
+
+```{r}
+sin_coincidencias <- tabla_v1 |>
+  filter(Coincidencias == 0) |>
+  pull(Paciente)
+
+for (id in sin_coincidencias) {
+
+  paciente <- mat_triage[id, ]
+
+  atributos_activos <- names(paciente)[paciente == 1]
+
+  datos_originales <- df_triage |>
+    filter(Case_ID == id) |>
+    select(all_of(vars_num))
+
+  faltantes <- names(datos_originales)[
+    colSums(is.na(datos_originales)) > 0
+  ]
+
+  cat("\n---", id, "---\n")
+
+  cat("Atributos presentes:\n")
+  print(atributos_activos)
+
+  cat("Variables ausentes:\n")
+  print(faltantes)
+}
+```
+
+Al analizar individualmente estos seis pacientes, encontramos situaciones bastante diferentes entre sí.
+
+-   **`TRIAGE_02` y `TRIAGE_05`.** Encontramos posibles conflictos terapéuticos relacionados con el riesgo de sangrado. En `TRIAGE_02` aparecen síntomas como `SYM_Chest_Pain_Oppressive` y `SYM_Left_Arm_Jaw_Radiation`, junto con una hemorragia digestiva activa (`SYM_Active_GI_Bleeding_Melena`). Por otro lado, `TRIAGE_05` presenta varios de los atributos que encontramos en el fenotipo de embolia pulmonar, como `SYM_Dyspnea`, `SYM_Pleuritic_Chest_Pain` y `LAB_D_Dimer_Positive`, junto con `SYM_Hemoptysis` (expulsión de sangre al toser).
+
+-   **`TRIAGE_06`.** Nos encontramos ante un paciente con información incompleta, ya que desconocemos cinco de sus diez variables numéricas. Sin embargo, disponemos de información como `Temp_C is HighFever`, `SYM_Productive_Cough` y `SYM_Chills_Rigors`, que podríamos aprovechar para realizar alguna inferencia parcial.
+
+-   **`TRIAGE_07`.** Resulta especialmente interesante porque presenta los atributos `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`, cuyo cierre estudiamos en el apartado 1.3.1 y que nos permitió identificar a 111 pacientes con `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`. Sin embargo, al exigir que los 21 atributos observados aparezcan simultáneamente, no encontramos ningún paciente compatible.
+
+-   **`TRIAGE_14` y `TRIAGE_15`.** Encontramos posibles registros anómalos que combinan atributos asociados a patologías muy diferentes. Por ejemplo, en `TRIAGE_15` aparecen simultáneamente `SYM_Expiratory_Wheezing`, `SYM_Kussmaul_Breathing`, `SYM_Sudden_Hemiparesis` y `SYM_Malar_Rash_Arthralgia`, que durante el análisis de FCA encontramos asociados a cuatro diagnósticos diferentes. Estas combinaciones deberían revisarse antes de realizar cualquier recomendación.
+
+Por último, vamos a estudiar si existe alguna relación entre la cantidad de información disponible de cada paciente y el número de episodios compatibles encontrados mediante FCA.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+
+tabla_v1 |>
+  mutate(
+    Atributos = rowSums(mat_triage),
+    Resultado = case_when(
+      Tratamientos != "" ~ "Diagnóstico y tratamiento",
+      Diagnosticos != "" ~ "Solo diagnóstico",
+      TRUE ~ "Sin recomendación"
+    )
+  ) |>
+  ggplot(aes(
+    x = Atributos,
+    y = Coincidencias,
+    color = Resultado
+  )) +
+  geom_point(size = 4) +
+  theme(
+  legend.position = "bottom",
+  panel.grid.minor = element_blank()
+) +
+  scale_color_manual(values = c(
+    "Diagnóstico y tratamiento" = "#16A34A",
+    "Solo diagnóstico" = "#3B82F6",
+    "Sin recomendación" = "#DC2626"
+  )) +
+  scale_x_continuous(breaks = seq(0, 22, 2)) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0.05, 0.15))
+  ) +
+  labs(
+    title = "Comportamiento del recomendador V1",
+    x = "Número de atributos observables activos",
+    y = "Número de pacientes compatibles",
+    color = NULL
+  ) +
+  theme_minimal() +
+  theme(legend.position = "bottom")
+```
+
+Aunque podríamos esperar que, al aumentar el número de atributos exigidos, disminuyese el número de pacientes compatibles, observamos que también influye la combinación concreta de dichos atributos.
+
+Por ejemplo, `TRIAGE_07` presenta 21 atributos activos y no encuentra ninguna coincidencia, mientras que `TRIAGE_15` obtiene el mismo resultado con únicamente 4 atributos.
+
+También resulta interesante comparar `TRIAGE_13` y `TRIAGE_09`. Mientras que el primero encuentra 125 pacientes compatibles sin conseguir realizar ninguna recomendación, el segundo obtiene tanto un diagnóstico como un tratamiento a partir de únicamente 2 pacientes.
+
+Estos resultados ponen de manifiesto la necesidad de tener en cuenta tanto la especificidad del perfil observado como el respaldo que tiene cada recomendación dentro del histórico.
+
+En resumen, nuestra primera versión trata de la misma forma situaciones muy diferentes. Tanto un paciente con información incompleta como uno con una posible comorbilidad o un registro anómalo reciben la misma respuesta vacía.
+
+Por ello, en la segunda versión incorporaremos las **reglas de asociación** para aprovechar coincidencias parciales, manteniendo la inferencia exacta mediante FCA e introduciendo mecanismos para detectar posibles contraindicaciones, anomalías y situaciones de incertidumbre.
+
+#### 1.4.2 Recomendador híbrido (V2)
+
+Para intentar solucionar las limitaciones encontradas en la primera versión, vamos a combinar la inferencia exacta mediante FCA con la inferencia probabilística mediante reglas de asociación.
+
+Mantendremos FCA como primera fuente de información y recurriremos a las reglas de asociación cuando no consigamos obtener un diagnóstico o una recomendación terapéutica. De esta forma podremos aprovechar parte de la información disponible del paciente, aunque no encontremos ningún episodio histórico que presente todos sus atributos simultáneamente.
+
+Además, incorporaremos mecanismos para controlar la incertidumbre, detectar posibles anomalías y evitar recomendaciones terapéuticas incompatibles.
+
+**Obtención de recomendaciones mediante reglas de asociación**
+
+Recuperamos las 3.347 reglas obtenidas tras el proceso de refinamiento del apartado 1.2 y seleccionamos aquellas cuyo antecedente está contenido en el **conjunto de atributos observables** del paciente.
+
+```{r}
+antecedentes <- LIST(
+  lhs(reglas_significativas),
+  decode = TRUE
+)
+
+consecuentes <- LIST(
+  rhs(reglas_significativas),
+  decode = TRUE
+) |>
+  unlist(use.names = FALSE)
+```
+
+```{r}
+obtener_reglas <- function(paciente) {
+
+  atributos_activos <- names(paciente)[paciente == 1]
+
+  aplicables <- sapply(
+    antecedentes,
+    function(x) all(x %in% atributos_activos)
+  )
+
+  reglas_significativas[aplicables]
+}
+```
+
+Para comprobar el funcionamiento de este mecanismo, recuperamos el paciente `TRIAGE_07`, para el que nuestra primera versión no consiguió realizar ninguna recomendación.
+
+```{r}
+reglas_07 <- obtener_reglas(mat_triage["TRIAGE_07", ])
+
+cat("Número de reglas aplicables:", length(reglas_07))
+```
+
+```{r}
+reglas_07 |>
+  sort(by = "confidence", decreasing = TRUE) |>
+  head(10) |>
+  inspect()
+```
+
+Comprobamos también qué diagnósticos y tratamientos podríamos llegar a recomendar si aceptásemos todas las reglas aplicables.
+
+```{r}
+unique(
+  unlist(LIST(rhs(reglas_07), decode = TRUE))
+)
+```
+
+Observamos que las reglas de asociación nos permiten recuperar información que no habíamos conseguido obtener mediante FCA.
+
+Por ejemplo, la regla formada por `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated` permite recomendar `REC_Restrict_Fluids_Early_Vasopressors` con una confianza del 100 % y un lift de 67,57, recuperando una de las asociaciones estudiadas en el apartado 1.2.
+
+Sin embargo, al aceptar todas las reglas aplicables, pasamos de no obtener ninguna recomendación a proponer **7 diagnósticos y 7 tratamientos diferentes** para un mismo paciente.
+
+Entre estos resultados encontramos dos problemas principales:
+
+-   **Exceso de recomendaciones.** Aparecen diagnósticos como `DX_Systemic_Autoimmune_Lupus` o `DX_Pulmonary_Embolism` cuya presencia deberíamos justificar antes de incorporarlos al resultado final.
+
+-   **Conflictos terapéuticos.** Encontramos simultáneamente `REC_ICU_Norepinephrine_Fluids` y `REC_Restrict_Fluids_Early_Vasopressors`, precisamente el conflicto relacionado con la administración de fluidos que estudiamos anteriormente tanto en las reglas de asociación como en FCA.
+
+Por tanto, tendremos que establecer algún criterio adicional para decidir qué recomendaciones conservar entre todas las reglas aplicables.
+
+**Selección de reglas mediante la confianza**
+
+Como primera aproximación, vamos a estudiar cómo cambia el número de diagnósticos y tratamientos propuestos para `TRIAGE_07` al aumentar la confianza mínima exigida.
+
+```{r}
+umbrales_conf <- c(0.50, 0.70, 0.80, 0.90, 0.95, 1)
+
+comparacion_conf <- map_dfr(umbrales_conf, function(c) {
+
+  reglas <- reglas_07[quality(reglas_07)$confidence >= c]
+
+  consecuencias <- unique(
+    unlist(LIST(rhs(reglas), decode = TRUE))
+  )
+
+  tibble(
+    Confianza = c,
+    Reglas = length(reglas),
+    Diagnosticos = sum(startsWith(consecuencias, "DX_")),
+    Tratamientos = sum(startsWith(consecuencias, "REC_"))
+  )
+})
+
+comparacion_conf |>
+  kable(
+    caption = "Efecto de la confianza mínima en TRIAGE_07"
+  )
+```
+
+Comprobamos también qué propuestas permanecen al exigir una confianza del 100 %.
+
+```{r}
+reglas_07_conf100 <- subset(
+  reglas_07,
+  confidence == 1
+)
+
+unique(
+  unlist(LIST(rhs(reglas_07_conf100), decode = TRUE))
+)
+```
+
+Observamos que, al aumentar la confianza mínima del 50 % al 100 %, pasamos de 931 a 282 reglas aplicables. Sin embargo, el número de diagnósticos únicamente disminuye de 7 a 6 y el de tratamientos de 7 a 4.
+
+Aunque conseguimos eliminar algunas recomendaciones, como `REC_ICU_Norepinephrine_Fluids`, seguimos encontrando diagnósticos como `DX_Pulmonary_Embolism`, `DX_Acute_Kidney_Injury` y `DX_Cardiorenal_Syndrome`, todos ellos respaldados por reglas con una confianza del 100 %.
+
+Esto ocurre porque una regla puede cumplirse en todos los pacientes del histórico que presentan su antecedente, aunque dicho antecedente únicamente represente una pequeña parte del perfil del nuevo paciente.
+
+Por tanto, además de estudiar la confianza de las reglas, vamos a comprobar en qué medida los diagnósticos propuestos encajan con los atributos observados en el paciente.
+
+**Comprobación de los diagnósticos candidatos mediante FCA**
+
+Para comprobar hasta qué punto los diagnósticos propuestos por las reglas de asociación encajan con el perfil del paciente, vamos a recuperar los atributos que comparten todos los episodios históricos de cada diagnóstico.
+
+Para ello, calcularemos el cierre de cada diagnóstico y nos quedaremos con los síntomas (`SYM_`) y pruebas de laboratorio (`LAB_`) presentes en su intención.
+
+```{r}
+obtener_perfil_dx <- function(dx) {
+
+  B <- Set$new(attributes = fc_final$attributes)
+
+  B$assign(
+    attributes = dx,
+    values = 1
+  )
+
+  extension <- fc_final$extent(B)
+  cierre <- fc_final$intent(extension)
+
+  atributos <- fc_final$attributes[
+    as.numeric(cierre$get_vector()) == 1
+  ]
+
+  atributos[grepl("^(SYM_|LAB_)", atributos)]
+}
+```
+
+```{r}
+perfiles_dx <- setNames(
+  lapply(atributos_dx, obtener_perfil_dx),
+  atributos_dx
+)
+
+perfiles_dx
+```
+
+Observamos que existen diferencias en el número de atributos que caracterizan a cada diagnóstico dentro de nuestro histórico.
+
+Por ejemplo, todos los pacientes con `DX_Acute_Kidney_Injury` comparten únicamente `SYM_Oliguria_Anuria` entre los síntomas y pruebas analizados, mientras que los pacientes con `DX_Cardiorenal_Syndrome` comparten seis atributos.
+
+También resulta interesante comprobar cómo este último perfil reúne atributos que encontramos tanto en `DX_Acute_Kidney_Injury` como en `DX_Decompensated_Heart_Failure`, recuperando nuevamente el fenotipo híbrido estudiado en el apartado de FCA.
+
+Para cuantificar hasta qué punto un diagnóstico candidato encaja con la información disponible del paciente, proponemos la siguiente medida de compatibilidad:
+
+$$
+\text{Compatibilidad}(P,D)=
+\frac{|A_P \cap A_D|}{|A_D|}
+$$
+
+Donde $A_P$ representa los atributos activos del paciente y $A_D$ los síntomas y pruebas que comparten todos los episodios históricos del diagnóstico candidato.
+
+De esta forma, obtenemos la proporción del perfil del diagnóstico que está presente en el paciente.
+
+```{r}
+calcular_compatibilidad <- function(paciente, diagnosticos) {
+
+  atributos_activos <- names(paciente)[paciente == 1]
+
+  map_dfr(diagnosticos, function(dx) {
+
+    perfil <- perfiles_dx[[dx]]
+
+    coincidencias <- intersect(atributos_activos, perfil)
+
+    tibble(
+      Diagnostico = dx,
+      Atributos_perfil = length(perfil),
+      Coincidencias = length(coincidencias),
+      Compatibilidad = length(coincidencias) / length(perfil)
+    )
+  }) |>
+    arrange(desc(Compatibilidad))
+}
+```
+
+Aplicamos esta medida a los diagnósticos que habíamos obtenido anteriormente para `TRIAGE_07` mediante reglas con una confianza del 100 %.
+
+```{r}
+dx_07 <- unique(
+  unlist(LIST(rhs(reglas_07_conf100), decode = TRUE))
+) |>
+  intersect(atributos_dx)
+
+calcular_compatibilidad(
+  mat_triage["TRIAGE_07", ],
+  dx_07
+) |>
+  kable(
+    digits = 3,
+    caption = "Compatibilidad de los diagnósticos candidatos con TRIAGE_07"
+  )
+```
+
+Mientras que anteriormente teníamos seis diagnósticos respaldados por reglas con una confianza del 100 %, mediante la compatibilidad conseguimos establecer diferencias entre ellos.
+
+Únicamente `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock` presentan una compatibilidad del 100 %, coincidiendo precisamente con el fenotipo híbrido que estudiamos en el apartado 1.3.
+
+También resulta interesante el caso de `DX_Cardiorenal_Syndrome`, que alcanza una compatibilidad del 66,67 %. Esto se debe a que comparte varios atributos con la insuficiencia cardíaca, aunque el paciente no presenta `SYM_Oliguria_Anuria` ni `SYM_Bilateral_Leg_Edema`.
+
+Por otro lado, `DX_Acute_Kidney_Injury` presenta una compatibilidad del 0 %, a pesar de estar respaldado por reglas con una confianza del 100 %.
+
+Mediante esta medida hemos conseguido diferenciar entre diagnósticos que anteriormente resultaban indistinguibles si únicamente atendíamos a la confianza de las reglas.
+
+Antes de establecer un criterio de selección definitivo, vamos a comprobar cómo se comporta nuestra medida de compatibilidad en otros pacientes para los que FCA tampoco consiguió proporcionar una respuesta.
+
+Para ello, recuperamos todos los diagnósticos candidatos junto con la confianza máxima de las reglas que respaldan cada uno de ellos.
+
+```{r}
+evaluar_diagnosticos <- function(paciente) {
+
+  reglas <- obtener_reglas(paciente)
+
+  candidatos <- tibble(
+    Diagnostico = unlist(
+      LIST(rhs(reglas), decode = TRUE),
+      use.names = FALSE
+    ),
+    Confianza = quality(reglas)$confidence
+  ) |>
+    filter(startsWith(Diagnostico, "DX_")) |>
+    group_by(Diagnostico) |>
+    summarise(
+      Confianza = max(Confianza),
+      .groups = "drop"
+    )
+
+  if (nrow(candidatos) == 0) {
+    return(candidatos)
+  }
+
+  calcular_compatibilidad(
+    paciente,
+    candidatos$Diagnostico
+  ) |>
+    left_join(candidatos, by = "Diagnostico")
+}
+```
+
+```{r}
+evaluar_diagnosticos(mat_triage["TRIAGE_06", ]) |>
+  kable(
+    digits = 3,
+    caption = "Diagnósticos candidatos para TRIAGE_06"
+  )
+```
+
+```{r}
+evaluar_diagnosticos(mat_triage["TRIAGE_02", ]) |>
+  kable(
+    digits = 3,
+    caption = "Diagnósticos candidatos para TRIAGE_02"
+  )
+```
+
+En el caso de `TRIAGE_06`, observamos que ningún diagnóstico alcanza una compatibilidad del 100 %. Por tanto, si exigiésemos una coincidencia completa con los perfiles obtenidos mediante FCA, volveríamos a quedarnos sin realizar ninguna propuesta.
+
+Entre los candidatos destaca `DX_Bacterial_Pneumonia`, con una confianza del 100 % y una compatibilidad del 50 %. Aunque `DX_Severe_Bronchospasm_COPD` presenta la misma compatibilidad, su confianza únicamente alcanza el 58,9 %.
+
+Por otro lado, en `TRIAGE_02` encontramos una diferencia mucho más clara entre los candidatos. Mientras que `DX_Acute_Coronary_Syndrome` presenta una confianza y una compatibilidad del 100 %, `DX_Septic_Shock` no comparte ninguno de los atributos de su perfil con el paciente.
+
+Estos ejemplos muestran cómo la confianza y la compatibilidad pueden complementarse a la hora de seleccionar los diagnósticos candidatos.
+
+**Selección de los diagnósticos candidatos**
+
+Tomando como base los resultados previos, probamos inicialmente la siguiente configuración:
+
+-   **Confianza mínima del 85 %** (reglas altamente fiables).
+-   **Compatibilidad mínima del 50 %** (al menos la mitad de los rasgos comunes del diagnóstico).
+
+Validamos ambos criterios sobre los **15 pacientes** para analizar su comportamiento antes de incorporarlos al recomendador final.
+
+```{r}
+seleccionar_diagnosticos <- function(
+    paciente,
+    conf_min = 0.85,
+    comp_min = 0.50) {
+
+  candidatos <- evaluar_diagnosticos(paciente)
+
+  if (nrow(candidatos) == 0) {
+    return(character(0))
+  }
+
+  candidatos |>
+    filter(
+      Confianza >= conf_min,
+      Compatibilidad >= comp_min
+    ) |>
+    pull(Diagnostico)
+}
+```
+
+```{r}
+tabla_seleccion <- map_dfr(
+  rownames(mat_triage),
+  function(id) {
+
+    dx <- seleccionar_diagnosticos(mat_triage[id, ])
+
+    tibble(
+      Paciente = id,
+      Numero_DX = length(dx),
+      Diagnosticos = paste(dx, collapse = ", ")
+    )
+  }
+)
+
+tabla_seleccion |>
+  kable(
+    caption = "Diagnósticos tras aplicar los filtros de confianza y compatibilidad"
+  )
+```
+
+Tras aplicar ambos filtros, el sistema genera diagnósticos candidatos para **14 de los 15 pacientes**, frente a los 8 obtenidos utilizando únicamente FCA, conservando además todos los diagnósticos de la primera versión.
+
+No obstante, el análisis revela algunos aspectos susceptibles de mejora:
+
+-   **`TRIAGE_07`:** se siguen proponiendo cuatro diagnósticos diferentes, a pesar de que solo dos de ellos alcanzan una compatibilidad del 100 %.
+-   **`TRIAGE_14` y `TRIAGE_15`:** el sistema emite propuestas pese a las posibles anomalías detectadas en el análisis de la V1. Al permitir coincidencias parciales, es posible activar reglas aplicables incluso cuando el perfil global del paciente resulta sospechoso.
+
+Por último, **`TRIAGE_13`** permanece sin diagnóstico asignado, un comportamiento razonable dada la escasa información disponible para diferenciar su perfil del resto de pacientes del histórico.
+
+Al revisar los perfiles obtenidos mediante FCA, observamos que algunos diagnósticos pueden alcanzar una compatibilidad elevada gracias a los atributos que comparten con otras patologías.
+
+Por ejemplo, `TRIAGE_07` alcanza una compatibilidad del 66,67 % con `DX_Cardiorenal_Syndrome`, aunque no presenta `SYM_Oliguria_Anuria` ni `SYM_Bilateral_Leg_Edema`.
+
+Por ello, vamos a introducir una condición adicional, exigiendo que estén presentes todos los síntomas (`SYM_`) comunes del diagnóstico, pero permitiendo que falten determinadas pruebas de laboratorio (`LAB_`).
+
+```{r}
+seleccionar_diagnosticos <- function(
+    paciente,
+    conf_min = 0.85,
+    comp_min = 0.50) {
+
+  candidatos <- evaluar_diagnosticos(paciente)
+
+  if (nrow(candidatos) == 0) {
+    return(character(0))
+  }
+
+  atributos_activos <- names(paciente)[paciente == 1]
+
+  candidatos |>
+    filter(
+      Confianza >= conf_min,
+      Compatibilidad >= comp_min
+    ) |>
+    filter(
+      map_lgl(Diagnostico, function(dx) {
+
+        sintomas <- perfiles_dx[[dx]]
+
+        sintomas <- sintomas[startsWith(sintomas, "SYM_")]
+
+        all(sintomas %in% atributos_activos)
+      })
+    ) |>
+    pull(Diagnostico)
+}
+```
+
+```{r}
+tabla_seleccion |>
+  mutate(
+    DX_Refinados = map_chr(Paciente, function(id) {
+      seleccionar_diagnosticos(mat_triage[id, ]) |>
+        paste(collapse = ", ")
+    })
+  ) |>
+  filter(Diagnosticos != DX_Refinados) |>
+  select(Paciente, Diagnosticos, DX_Refinados) |>
+  kable(
+    caption = "Cambios tras exigir los síntomas comunes de cada diagnóstico"
+  )
+```
+
+Observamos que la nueva condición únicamente modifica los resultados de tres pacientes, manteniendo las propuestas de los doce restantes.
+
+En `TRIAGE_07` conseguimos reducir los cuatro diagnósticos iniciales a `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock`, recuperando precisamente el fenotipo híbrido estudiado en FCA.
+
+En cuanto a los posibles registros anómalos, `TRIAGE_14` deja de recibir recomendaciones, mientras que `TRIAGE_15` continúa recibiendo el diagnóstico `DX_Acute_Ischemic_Stroke`.
+
+Aunque hemos conseguido **reducir el exceso de diagnósticos**, seguimos sin distinguir explícitamente entre un paciente con información insuficiente y uno que presenta una combinación de atributos potencialmente anómala.
+
+**Detección de perfiles anómalos**
+
+Como hemos observado anteriormente, las reglas de asociación pueden proporcionar recomendaciones incluso cuando los atributos de un paciente parecen corresponder a patologías muy diferentes.
+
+Sin embargo, tampoco podemos considerar anómalo a un paciente únicamente por presentar varios diagnósticos, puesto que durante el análisis de FCA hemos identificado distintas comorbilidades presentes en nuestro histórico.
+
+Por ello, vamos a estudiar qué diagnósticos sugieren individualmente los atributos de cada paciente mediante reglas con un único antecedente y una confianza del 100 %. Posteriormente, comprobaremos si dichos diagnósticos aparecen conjuntamente en algún episodio histórico.
+
+```{r}
+comprobar_anomalia <- function(paciente) {
+
+  reglas <- obtener_reglas(paciente)
+
+  reglas_exactas <- reglas[
+    size(lhs(reglas)) == 1 &
+    quality(reglas)$confidence == 1
+  ]
+
+  dx <- unique(
+    unlist(LIST(rhs(reglas_exactas), decode = TRUE))
+  ) |>
+    intersect(atributos_dx)
+
+  coincidencias <- if (length(dx) > 0) {
+
+    sum(
+      rowSums(mat_final[, dx, drop = FALSE]) == length(dx)
+    )
+
+  } else {
+    NA_integer_
+  }
+
+  list(
+    diagnosticos = dx,
+    coincidencias = coincidencias
+  )
+}
+```
+
+```{r}
+tabla_anomalias <- map_dfr(
+  rownames(mat_triage),
+  function(id) {
+
+    resultado <- comprobar_anomalia(mat_triage[id, ])
+
+    tibble(
+      Paciente = id,
+      Numero_DX = length(resultado$diagnosticos),
+      Diagnosticos = paste(
+        resultado$diagnosticos,
+        collapse = ", "
+      ),
+      Coincidencias = resultado$coincidencias
+    )
+  }
+)
+
+tabla_anomalias |>
+  filter(Numero_DX >= 2) |>
+  kable(
+    caption = "Coexistencia histórica de los diagnósticos inferidos individualmente"
+  )
+```
+
+El análisis muestra un contraste evidente entre los cuatro casos evaluados. Mientras que en **`TRIAGE_03`** y **`TRIAGE_12`** encontramos **509** y **154** episodios históricos con coexistencia simultánea de los diagnósticos inferidos —lo que confirma su compatibilidad en los datos—, en **`TRIAGE_14`** y **`TRIAGE_15`** los atributos implican por separado cuatro diagnósticos cuya combinación no se da en ninguno de los **7.500** episodios del histórico.
+
+::: {.callout-important appearance="simple"}
+### Criterio de detección de anomalías
+
+Cuando se infieran varios diagnósticos mediante reglas exactas de un único atributo cuya combinación carezca de precedentes en el histórico, el paciente se marcará como **posible anomalía** y el recomendador **se abstendrá de emitir propuestas** hasta que el registro sea revisado.
+:::
+
+Esta precaución no presupone que la combinación sea imposible, sino que el sistema carece de evidencia suficiente para abordar el caso con garantías.
+
+```{r}
+comprobar_anomalia <- function(paciente) {
+
+  reglas <- obtener_reglas(paciente)
+
+  reglas_exactas <- reglas[
+    size(lhs(reglas)) == 1 &
+    quality(reglas)$confidence == 1
+  ]
+
+  dx <- unique(
+    unlist(LIST(rhs(reglas_exactas), decode = TRUE))
+  ) |>
+    intersect(atributos_dx)
+
+  coincidencias <- if (length(dx) > 0) {
+
+    sum(
+      rowSums(mat_final[, dx, drop = FALSE]) == length(dx)
+    )
+
+  } else {
+    NA_integer_
+  }
+
+  list(
+    diagnosticos = dx,
+    coincidencias = coincidencias,
+    anomalia = length(dx) >= 2 && coincidencias == 0
+  )
+}
+```
+
+```{r}
+comprobar_anomalia(mat_triage["TRIAGE_03", ])$anomalia
+comprobar_anomalia(mat_triage["TRIAGE_14", ])$anomalia
+comprobar_anomalia(mat_triage["TRIAGE_15", ])$anomalia
+```
+
+**Selección de recomendaciones terapéuticas**
+
+Una vez establecido el criterio de selección de diagnósticos, vamos a estudiar cómo seleccionar las **recomendaciones terapéuticas**.
+
+Como observamos anteriormente en `TRIAGE_07`, las reglas de asociación pueden proponer tratamientos relacionados con patologías que posteriormente hemos descartado. Por ejemplo, encontramos `REC_Nephrology_Dialysis_Assessment`, aunque finalmente descartamos `DX_Acute_Kidney_Injury`.
+
+Para evitar estas situaciones, vamos a utilizar nuevamente FCA. En esta ocasión calcularemos el cierre de cada recomendación terapéutica para comprobar qué diagnósticos comparten todos los pacientes que presentan dicha recomendación.
+
+```{r}
+obtener_dx_tratamiento <- function(rec) {
+
+  B <- Set$new(attributes = fc_final$attributes)
+
+  B$assign(
+    attributes = rec,
+    values = 1
+  )
+
+  extension <- fc_final$extent(B)
+  cierre <- fc_final$intent(extension)
+
+  atributos <- fc_final$attributes[
+    as.numeric(cierre$get_vector()) == 1
+  ]
+
+  intersect(atributos, atributos_dx)
+}
+```
+
+```{r}
+dx_por_tratamiento <- setNames(
+  lapply(atributos_rec, obtener_dx_tratamiento),
+  atributos_rec
+)
+
+dx_por_tratamiento
+```
+
+Observamos que, de las 13 recomendaciones terapéuticas, 10 presentan un único diagnóstico común. Por ejemplo, todos los pacientes que presentan `REC_Nephrology_Dialysis_Assessment` tienen también `DX_Acute_Kidney_Injury`.
+
+Destaca especialmente el caso de `REC_Restrict_Fluids_Early_Vasopressors`, cuyo cierre contiene simultáneamente `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`, recuperando nuevamente el fenotipo híbrido estudiado en FCA.
+
+Estas relaciones nos permitirán descartar aquellas recomendaciones cuyos diagnósticos asociados no se encuentren entre los seleccionados previamente por nuestro recomendador.
+
+Sin embargo, encontramos dos recomendaciones para las que no existe ningún diagnóstico común:
+
+-   `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+-   `REC_IV_Broad_Spectrum_Antibiotics`.
+
+Esto significa que dichas recomendaciones aparecen en pacientes con diferentes diagnósticos, por lo que tendremos que estudiar estos dos casos por separado.
+
+Para estudiar estos dos casos, comprobamos qué diagnósticos presentan los pacientes que han recibido cada una de estas recomendaciones y con qué frecuencia aparecen.
+
+```{r}
+rec_sin_dx <- names(dx_por_tratamiento)[
+  lengths(dx_por_tratamiento) == 0
+]
+
+map_dfr(rec_sin_dx, function(rec) {
+
+  pacientes <- mat_final[, rec] == 1
+
+  frecuencias <- colSums(
+    mat_final[pacientes, atributos_dx, drop = FALSE]
+  )
+
+  tibble(
+    Tratamiento = rec,
+    Diagnostico = names(frecuencias),
+    Pacientes = as.integer(frecuencias),
+    Porcentaje = 100 * frecuencias / sum(pacientes)
+  ) |>
+    filter(Pacientes > 0)
+
+}) |>
+  kable(
+    digits = 2,
+    caption = "Diagnósticos asociados a las recomendaciones sin diagnóstico común"
+  )
+```
+
+En el caso de `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, encontramos tres diagnósticos diferentes asociados a esta recomendación, lo que explica que ninguno de ellos aparezca en su cierre individualmente.
+
+Por otro lado, para `REC_IV_Broad_Spectrum_Antibiotics` destacan principalmente `DX_Bacterial_Pneumonia` (79,99 %) y `DX_Septic_Shock` (40,02 %).
+
+También encontramos pacientes con lesión renal aguda e insuficiencia cardíaca. Sin embargo, debemos tener en cuenta que estos diagnósticos pueden aparecer como consecuencia de las comorbilidades presentes en nuestro histórico.
+
+De hecho, los 111 pacientes con `DX_Decompensated_Heart_Failure` coinciden en número con los pacientes del fenotipo híbrido de shock séptico e insuficiencia cardíaca estudiado anteriormente.
+
+Para comprobarlo, estudiamos si todos los pacientes que presentan la recomendación de antibióticos tienen al menos uno de estos dos diagnósticos.
+
+```{r}
+antibioticos <- mat_final[
+  , "REC_IV_Broad_Spectrum_Antibiotics"
+] == 1
+
+neumonia_shock <-
+  mat_final[, "DX_Bacterial_Pneumonia"] == 1 |
+  mat_final[, "DX_Septic_Shock"] == 1
+
+cat(
+  "Pacientes con antibióticos:", sum(antibioticos), "\n",
+  "Pacientes con antibióticos y neumonía o shock:",
+  sum(antibioticos & neumonia_shock), "\n",
+  "¿Se cumple en todos los casos?",
+  all(neumonia_shock[antibioticos])
+)
+```
+
+Comprobamos que los 1.719 pacientes que presentan `REC_IV_Broad_Spectrum_Antibiotics` tienen al menos uno de los diagnósticos `DX_Bacterial_Pneumonia` o `DX_Septic_Shock`. Por tanto, aunque anteriormente encontrábamos cuatro diagnósticos asociados a esta recomendación, podemos establecer una condición de compatibilidad utilizando únicamente estos dos. Este ejemplo también refleja una limitación del cierre utilizado anteriormente, ya que nos permite identificar atributos que aparecen conjuntamente en todos los pacientes, mientras que en este caso necesitamos considerar una condición disyuntiva (una patología u otra).
+
+Una vez estudiadas estas relaciones, implementamos la función encargada de seleccionar las recomendaciones terapéuticas, comprobando que sean compatibles con los diagnósticos seleccionados previamente.
+
+```{r}
+seleccionar_tratamientos <- function(
+    paciente,
+    diagnosticos,
+    conf_min = 0.85) {
+
+  if (length(diagnosticos) == 0) {
+    return(character(0))
+  }
+
+  # Recuperamos las reglas aplicables
+  reglas <- obtener_reglas(paciente)
+
+  reglas <- reglas[
+    quality(reglas)$confidence >= conf_min
+  ]
+
+  # Extraemos los tratamientos candidatos
+  tratamientos <- unique(
+    unlist(LIST(rhs(reglas), decode = TRUE))
+  ) |>
+    intersect(atributos_rec)
+
+  # Comprobamos la compatibilidad con los diagnósticos
+  tratamientos |>
+    keep(function(rec) {
+
+      # Caso particular de los antibióticos
+      if (rec == "REC_IV_Broad_Spectrum_Antibiotics") {
+
+        return(any(c(
+          "DX_Bacterial_Pneumonia",
+          "DX_Septic_Shock"
+        ) %in% diagnosticos))
+      }
+
+      # Caso particular de la anticoagulación
+      if (rec == "REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy") {
+
+        return(any(c(
+          "DX_Pulmonary_Embolism",
+          "DX_Acute_Coronary_Syndrome",
+          "DX_Acute_Ischemic_Stroke"
+        ) %in% diagnosticos))
+      }
+
+      # Resto de tratamientos mediante FCA
+      dx_requeridos <- dx_por_tratamiento[[rec]]
+
+      length(dx_requeridos) > 0 &&
+        all(dx_requeridos %in% diagnosticos)
+    })
+}
+```
+
+Comprobamos el comportamiento de la función sobre `TRIAGE_07` y `TRIAGE_02`, dos pacientes en los que anteriormente identificamos posibles conflictos terapéuticos.
+
+```{r}
+paciente_07 <- mat_triage["TRIAGE_07", ]
+
+dx_07 <- seleccionar_diagnosticos(paciente_07)
+
+dx_07
+
+seleccionar_tratamientos(paciente_07, dx_07)
+```
+
+```{r}
+paciente_02 <- mat_triage["TRIAGE_02", ]
+
+dx_02 <- seleccionar_diagnosticos(paciente_02)
+
+dx_02
+
+seleccionar_tratamientos(paciente_02, dx_02)
+```
+
+Observamos que hemos conseguido eliminar recomendaciones relacionadas con diagnósticos descartados previamente, como `REC_Nephrology_Dialysis_Assessment` en `TRIAGE_07`.
+
+Sin embargo, seguimos encontrando dos conflictos terapéuticos:
+
+-   **`TRIAGE_07`.** Aparecen simultáneamente `REC_ICU_Norepinephrine_Fluids` y `REC_Restrict_Fluids_Early_Vasopressors`, recuperando el conflicto relacionado con la administración de fluidos estudiado anteriormente en el fenotipo híbrido de shock séptico e insuficiencia cardíaca.
+
+-   **`TRIAGE_02`.** A pesar de presentar una hemorragia digestiva activa (`SYM_Active_GI_Bleeding_Melena`), obtenemos simultáneamente `REC_Dual_Antiplatelet_Heparin` y `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+
+Por tanto, comprobar que los tratamientos estén relacionados con los diagnósticos seleccionados resulta insuficiente para evitar recomendaciones contradictorias. Necesitamos incorporar un mecanismo que tenga en cuenta las excepciones identificadas anteriormente.
+
+**Resolución de conflictos terapéuticos**
+
+Para resolver los conflictos anteriores, vamos a establecer una serie de controles basados en las excepciones que hemos identificado durante el análisis de las reglas de asociación y de los conceptos formales.
+
+::: {.callout-important appearance="simple"}
+### Criterio de resolución de conflictos
+
+Cuando una recomendación general entre en conflicto con otra asociada a un perfil clínico más específico, daremos prioridad a esta última, siempre que esté respaldada por la información disponible del paciente.
+
+Además, generaremos una alerta que permita conocer el motivo por el que se ha descartado una recomendación.
+:::
+
+```{r}
+resolver_conflictos <- function(
+    paciente, diagnosticos, tratamientos) {
+
+  activos <- names(paciente)[paciente == 1]
+
+  alertas <- character(0)
+
+  # Conflicto 1: riesgo de sangrado
+  if (any(c(
+    "SYM_Active_GI_Bleeding_Melena",
+    "LAB_Severe_Thrombocytopenia"
+  ) %in% activos)) {
+
+    tratamientos <- setdiff(
+      tratamientos,
+      c(
+        "REC_Dual_Antiplatelet_Heparin",
+        "REC_CT_Angiogram_Anticoagulation",
+        "REC_Stroke_Unit_IV_Thrombolysis"
+      )
+    )
+
+    alertas <- c(
+      alertas,
+      "Riesgo de sangrado. Revisión necesaria."
+    )
+  }
+
+  # Conflicto 2: hemoptisis
+  if ("SYM_Hemoptysis" %in% activos) {
+
+    tratamientos <- setdiff(
+      tratamientos,
+      "REC_CT_Angiogram_Anticoagulation"
+    )
+
+    alertas <- c(
+      alertas,
+      "Hemoptisis. Revisar anticoagulación."
+    )
+  }
+
+  # Conflicto 3: administración de fluidos
+  if (all(c(
+    "DX_Septic_Shock",
+    "DX_Decompensated_Heart_Failure"
+  ) %in% diagnosticos)) {
+
+    tratamientos <- setdiff(
+      tratamientos,
+      c(
+        "REC_ICU_Norepinephrine_Fluids",
+        "REC_IV_Furosemide_Oxygen"
+      )
+    )
+
+    alertas <- c(
+      alertas,
+      "Conflicto en la administración de fluidos."
+    )
+  }
+
+  list(
+    tratamientos = tratamientos,
+    alertas = alertas
+  )
+}
+```
+
+Comprobamos nuevamente los dos pacientes anteriores tras incorporar el mecanismo de resolución de conflictos.
+
+```{r}
+resolver_conflictos(
+  paciente_07,
+  dx_07,
+  seleccionar_tratamientos(paciente_07, dx_07)
+)
+```
+
+```{r}
+resolver_conflictos(
+  paciente_02,
+  dx_02,
+  seleccionar_tratamientos(paciente_02, dx_02)
+)
+```
+
+Tras aplicar los controles anteriores, observamos que hemos conseguido resolver ambos conflictos.
+
+-   En `TRIAGE_07` conservamos únicamente `REC_IV_Broad_Spectrum_Antibiotics` y `REC_Restrict_Fluids_Early_Vasopressors`, coincidiendo con las recomendaciones que compartían los 111 pacientes del fenotipo híbrido de shock séptico e insuficiencia cardíaca estudiado en el apartado 1.3.
+
+-   En `TRIAGE_02` descartamos `REC_Dual_Antiplatelet_Heparin` ante la presencia de una hemorragia digestiva activa y conservamos `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+
+Además, en ambos casos generamos una alerta que permite conocer el motivo por el que se han descartado determinadas recomendaciones.
+
+Estos controles se han diseñado a partir de los patrones encontrados en nuestro histórico simulado y no constituyen una validación clínica de los tratamientos.
+
+**Gestión de la incertidumbre**
+
+Durante la evaluación de la V1 observamos que el recomendador podía proporcionar los mismos resultados independientemente del número de pacientes que los respaldaban o de la cantidad de información disponible.
+
+Para tener en cuenta estas situaciones, recuperamos los valores ausentes originales del fichero de triaje, ya que durante el escalado conceptual los habíamos representado mediante la ausencia de atributos activos.
+
+```{r}
+na_triage <- df_triage |>
+  select(Case_ID, all_of(vars_num)) |>
+  mutate(
+    Num_NA = rowSums(is.na(pick(all_of(vars_num))))
+  ) |>
+  select(Case_ID, Num_NA)
+
+na_triage |>
+  filter(Num_NA > 0) |>
+  arrange(desc(Num_NA)) |>
+  kable(
+    caption = "Pacientes de triaje con información numérica incompleta"
+  )
+```
+
+Observamos que 8 de los 15 pacientes presentan algún valor ausente. Sin embargo, mientras que la mayoría únicamente desconocen una o dos variables numéricas, en `TRIAGE_06` desconocemos cinco de las diez disponibles.
+
+Por ello, hemos decidido diferenciar entre distintos niveles de información disponible, evitando que la ausencia de una única variable impida realizar cualquier recomendación.
+
+::: {.callout-important appearance="simple"}
+### Criterios de gestión de la incertidumbre
+
+-   Cuando existan valores ausentes, informaremos de la cantidad de variables numéricas desconocidas.
+-   Cuando falte al menos el 50 % de las variables numéricas, mantendremos los diagnósticos candidatos, pero aplazaremos las recomendaciones terapéuticas.
+-   Cuando una inferencia mediante FCA esté respaldada por menos de 5 pacientes, generaremos una alerta indicando su escaso respaldo histórico.
+-   Cuando no consigamos inferir ningún diagnóstico, el sistema se abstendrá de realizar recomendaciones terapéuticas.
+:::
+
+**Integración del recomendador V2**
+
+Una vez implementados los distintos mecanismos de inferencia, selección y control, vamos a integrarlos en una única función.
+
+Mantendremos FCA como primera fuente de inferencia y recurriremos a las reglas de asociación cuando no consigamos obtener diagnósticos o tratamientos mediante el cierre del paciente. Finalmente, aplicaremos los controles de conflictos terapéuticos e incertidumbre sobre los resultados obtenidos.
+
+```{r}
+recomendador_v2 <- function(paciente, num_na) {
+
+  alertas <- character(0)
+
+  # 1. Información incompleta
+  if (num_na > 0) {
+    alertas <- c(
+      alertas,
+      paste("Variables ausentes:", num_na)
+    )
+  }
+
+  # 2. Detección de anomalías
+  if (comprobar_anomalia(paciente)$anomalia) {
+
+    return(list(
+      diagnosticos = character(0),
+      tratamientos = character(0),
+      origen_dx = "Abstención",
+      origen_rec = "Abstención",
+      alertas = c(alertas, "Posible anomalía. Revisar registro.")
+    ))
+  }
+
+  # 3. Inferencia exacta mediante FCA
+  resultado_fca <- recomendador_v1(paciente)
+
+  dx <- resultado_fca$diagnosticos
+  rec <- resultado_fca$tratamientos
+
+  origen_dx <- "FCA"
+  origen_rec <- "FCA"
+
+  # 4. Inferencia probabilística de diagnósticos
+  if (length(dx) == 0) {
+
+    dx <- seleccionar_diagnosticos(paciente)
+
+    origen_dx <- "Reglas + FCA"
+  }
+
+  # 5. Ausencia de diagnósticos
+  if (length(dx) == 0) {
+
+    return(list(
+      diagnosticos = character(0),
+      tratamientos = character(0),
+      origen_dx = "Abstención",
+      origen_rec = "Abstención",
+      alertas = c(alertas, "Evidencia insuficiente.")
+    ))
+  }
+
+  # 6. Inferencia probabilística de tratamientos
+  if (length(rec) == 0) {
+
+    rec <- seleccionar_tratamientos(paciente, dx)
+
+    origen_rec <- "Reglas + FCA"
+  }
+
+  # 7. Control de conflictos terapéuticos
+  resultado <- resolver_conflictos(paciente, dx, rec)
+
+  rec <- resultado$tratamientos
+
+  alertas <- c(alertas, resultado$alertas)
+
+  # 8. Escaso respaldo histórico
+  if (resultado_fca$pacientes > 0 &&
+      resultado_fca$pacientes < 5 &&
+      (origen_dx == "FCA" || origen_rec == "FCA")) {
+
+    alertas <- c(
+      alertas,
+      paste(
+        "Escaso respaldo histórico:",
+        resultado_fca$pacientes,
+        "pacientes."
+      )
+    )
+  }
+
+  # 9. Información insuficiente para tratamientos
+  if (num_na >= length(vars_num) * 0.5) {
+
+    rec <- character(0)
+
+    alertas <- c(
+      alertas,
+      "Información incompleta. Tratamiento pendiente."
+    )
+  }
+
+  if (length(rec) == 0) {
+    origen_rec <- "Abstención"
+  }
+
+  # 10. Resultado final
+  list(
+    diagnosticos = dx,
+    tratamientos = rec,
+    origen_dx = origen_dx,
+    origen_rec = origen_rec,
+    alertas = alertas
+  )
+}
+```
+
+Aplicamos la segunda versión del recomendador a los 15 pacientes de triaje.
+
+```{r}
+resultados_v2 <- map(
+  rownames(mat_triage),
+  function(id) {
+
+    num_na <- na_triage$Num_NA[
+      na_triage$Case_ID == id
+    ]
+
+    recomendador_v2(
+      mat_triage[id, ],
+      num_na
+    )
+  }
+)
+
+names(resultados_v2) <- rownames(mat_triage)
+```
+
+**Comparación de los recomendadores V1 y V2**
+
+Una vez implementadas ambas versiones, comparamos los resultados obtenidos sobre los 15 pacientes de triaje para comprobar cómo han influido las mejoras introducidas.
+
+```{r}
+formatear_resultado <- function(x) {
+
+  if (length(x) == 0) {
+    return("-")
+  }
+
+  x |>
+    str_remove("^(DX_|REC_)") |>
+    str_replace_all("_", " ") |>
+    paste(collapse = ", ")
+}
+
+tabla_comparacion <- map_dfr(
+  rownames(mat_triage),
+  function(id) {
+
+    v1 <- resultados_v1[[id]]
+    v2 <- resultados_v2[[id]]
+
+    tibble(
+      Paciente = id,
+      DX_V1 = formatear_resultado(v1$diagnosticos),
+      DX_V2 = formatear_resultado(v2$diagnosticos),
+      REC_V1 = formatear_resultado(v1$tratamientos),
+      REC_V2 = formatear_resultado(v2$tratamientos),
+      Alertas = if (length(v2$alertas) == 0) {
+        "-"
+      } else {
+        paste(v2$alertas, collapse = " ")
+      }
+    )
+  }
+)
+```
+
+```{r}
+tabla_comparacion |>
+  mutate(
+    DX_V2 = if_else(
+      DX_V1 == DX_V2 & DX_V1 != "-",
+      "Sin cambios",
+      DX_V2
+    ),
+    REC_V2 = if_else(
+      REC_V1 == REC_V2 & REC_V1 != "-",
+      "Sin cambios",
+      REC_V2
+    )
+  ) |>
+  kable(
+    caption = "Comparación de los resultados de V1 y V2",
+    col.names = c(
+      "Paciente",
+      "Diagnóstico V1",
+      "Diagnóstico V2",
+      "Tratamiento V1",
+      "Tratamiento V2",
+      "Alertas V2"
+    )
+  ) |>
+  kable_styling(
+    bootstrap_options = c("striped", "hover"),
+    full_width = TRUE,
+    font_size = 12
+  )
+```
+
+Para cuantificar las diferencias entre ambas versiones, calculamos la cobertura diagnóstica y terapéutica, entendidas como el porcentaje de pacientes para los que el sistema consigue proporcionar al menos una propuesta de cada tipo.
+```{r}
+calcular_cobertura <- function(resultados) {
+
+  con_dx <- sum(map_lgl(
+    resultados,
+    ~ length(.x$diagnosticos) > 0
+  ))
+
+  con_rec <- sum(map_lgl(
+    resultados,
+    ~ length(.x$tratamientos) > 0
+  ))
+
+  n <- length(resultados)
+
+  tibble(
+    Pacientes_DX = con_dx,
+    Cobertura_DX = 100 * con_dx / n,
+    Pacientes_REC = con_rec,
+    Cobertura_REC = 100 * con_rec / n
+  )
+}
+
+resumen_comparacion <- bind_rows(
+  V1 = calcular_cobertura(resultados_v1),
+  V2 = calcular_cobertura(resultados_v2),
+  .id = "Version"
+)
+```
+
+```{r}
+#| fig-width: 9
+#| fig-height: 4.5
+
+resumen_comparacion |>
+  select(Version, Cobertura_DX, Cobertura_REC) |>
+  pivot_longer(
+    cols = starts_with("Cobertura"),
+    names_to = "Tipo",
+    values_to = "Cobertura"
+  ) |>
+  mutate(
+    Tipo = if_else(
+      Tipo == "Cobertura_DX",
+      "Diagnósticos",
+      "Tratamientos"
+    )
+  ) |>
+  ggplot(aes(
+    x = Tipo,
+    y = Cobertura,
+    fill = Version
+  )) +
+  geom_col(
+    position = position_dodge(0.7),
+    width = 0.6
+  ) +
+  geom_text(
+    aes(label = sprintf("%.2f%%", Cobertura)),
+    position = position_dodge(0.7),
+    vjust = -0.5,
+    size = 4
+  ) +
+  scale_fill_manual(
+    values = c(
+      "V1" = "#94A3B8",
+      "V2" = "#3B82F6"
+    )
+  ) +
+  scale_y_continuous(
+    limits = c(0, 100),
+    labels = scales::label_percent(scale = 1)
+  ) +
+  labs(
+    title = "Comparación de la cobertura de los recomendadores",
+    x = NULL,
+    y = "Cobertura",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  )
+```
+
+#### 1.4.3 Funcionamiento final del sistema de recomendación
+
+A lo largo de este apartado hemos ido construyendo nuestro recomendador de forma incremental, introduciendo distintas mejoras a medida que encontrábamos limitaciones en su funcionamiento.
+
+Partimos de una primera versión basada exclusivamente en FCA y terminamos desarrollando un sistema híbrido en el que las reglas de asociación y el Análisis Formal de Conceptos se complementan durante las distintas etapas de la recomendación.
+
+**¿Qué aporta cada técnica a nuestro recomendador?**
+
+| Técnica | ¿Para qué la utilizamos? |
+|:-----------------------------------|:-----------------------------------|
+| **FCA** | Obtener diagnósticos y tratamientos compartidos por todos los pacientes compatibles del histórico. |
+| **Reglas de asociación** | Aprovechar coincidencias parciales cuando FCA no consigue proporcionar una respuesta completa. |
+| **FCA** | Recuperar los síntomas y pruebas comunes de cada diagnóstico para calcular su compatibilidad con el paciente. |
+| **FCA** | Identificar los diagnósticos asociados a cada recomendación terapéutica. |
+| **Reglas de asociación e histórico** | Detectar posibles anomalías mediante combinaciones de diagnósticos nunca observadas conjuntamente. |
+| **Controles adicionales** | Resolver conflictos terapéuticos, gestionar la incertidumbre y determinar cuándo debemos abstenernos de realizar recomendaciones. |
+
+El siguiente diagrama recoge el funcionamiento general de la versión final del recomendador.
+
+```{mermaid}
+%%| fig-width: 10
+%%| fig-cap: "Flujo de funcionamiento del recomendador híbrido V2"
+
+flowchart TD
+
+    A["Nuevo paciente de triaje"] --> B["Escalado conceptual"]
+    B --> C{"¿Posible anomalía?"}
+
+    C -->|Sí| D["Abstención y revisión"]
+    C -->|No| E["Inferencia exacta mediante FCA"]
+
+    E --> F{"¿Hay diagnósticos?"}
+
+    F -->|Sí| G["Conservar diagnósticos FCA"]
+    F -->|No| H["Reglas de asociación"]
+
+    H --> I["Comprobar compatibilidad mediante FCA"]
+
+    I --> J{"¿Hay candidatos válidos?"}
+
+    J -->|No| K["Abstención por evidencia insuficiente"]
+    J -->|Sí| L["Diagnósticos seleccionados"]
+
+    G --> L
+
+    L --> M{"¿Hay tratamientos de FCA?"}
+
+    M -->|Sí| N["Conservar tratamientos FCA"]
+    M -->|No| O["Reglas de asociación y compatibilidad terapéutica"]
+
+    N --> P["Resolución de conflictos"]
+    O --> P
+
+    P --> Q["Control de incertidumbre"]
+    Q --> R["Diagnósticos, tratamientos y alertas"]
+
+    classDef entrada fill:#DBEAFE,stroke:#3B82F6,color:#1E3A8A
+    classDef fca fill:#D1FAE5,stroke:#10B981,color:#065F46
+    classDef reglas fill:#EDE9FE,stroke:#8B5CF6,color:#5B21B6
+    classDef aviso fill:#FEE2E2,stroke:#EF4444,color:#991B1B
+    classDef control fill:#FEF3C7,stroke:#F59E0B,color:#92400E
+    classDef resultado fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A
+
+    class A,B entrada
+    class E,G,I,N fca
+    class H,O reglas
+    class D,K aviso
+    class P,Q control
+    class L,R resultado
+```
+
+**¿Cómo se realiza una recomendación?**
+
+1.  **Preparación del paciente.** Transformamos sus variables numéricas utilizando el mismo escalado conceptual que aplicamos al histórico, obteniendo un perfil formado por 68 posibles atributos observables.
+
+2.  **Detección de anomalías.** Comprobamos si sus atributos implican individualmente varios diagnósticos cuya combinación nunca ha aparecido en el histórico. En ese caso, solicitamos la revisión del registro.
+
+3.  **Inferencia exacta mediante FCA.** Calculamos el cierre del conjunto de atributos presentes en el paciente y recuperamos los diagnósticos y tratamientos compartidos por todos los episodios compatibles.
+
+4.  **Inferencia mediante reglas de asociación.** Cuando FCA no consigue proporcionar un diagnóstico o tratamiento, recurrimos a las reglas cuyos antecedentes cumple el paciente, aprovechando así coincidencias parciales.
+
+5.  **Comprobación de compatibilidad.** Utilizamos nuevamente FCA para comprobar si los diagnósticos candidatos encajan con los síntomas y pruebas observados y si los tratamientos propuestos son coherentes con los diagnósticos seleccionados.
+
+6.  **Control de conflictos e incertidumbre.** Revisamos las posibles contraindicaciones, la información ausente y el respaldo histórico de las inferencias exactas antes de emitir el resultado final.
+
+::: {.callout-tip appearance="simple"}
+### Ejemplo de funcionamiento con TRIAGE_07
+
+Este paciente resulta especialmente ilustrativo porque permite observar cómo intervienen las distintas técnicas del recomendador.
+
+-   **FCA.** No encontramos ningún episodio histórico que presente simultáneamente sus 21 atributos activos, por lo que nuestra primera versión no consigue proporcionar una respuesta.
+
+-   **Reglas de asociación.** Encontramos 931 reglas aplicables que proponen inicialmente 7 diagnósticos y 7 tratamientos diferentes.
+
+-   **Compatibilidad mediante FCA.** Tras aplicar los criterios de selección, conservamos `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`, recuperando el fenotipo híbrido estudiado anteriormente.
+
+-   **Selección de tratamientos.** Obtenemos cuatro recomendaciones compatibles con los diagnósticos seleccionados, entre las que aparecen propuestas contradictorias relacionadas con la administración de fluidos.
+
+-   **Resolución de conflictos.** Finalmente, conservamos `REC_IV_Broad_Spectrum_Antibiotics` y `REC_Restrict_Fluids_Early_Vasopressors`, junto con una alerta que informa del conflicto detectado.
+
+De esta forma, conseguimos recuperar a partir de información parcial las mismas recomendaciones que compartían los 111 pacientes del fenotipo híbrido identificado durante el análisis de FCA.
+:::
+
+También encontramos situaciones en las que resulta preferible abstenerse. Por ejemplo, en `TRIAGE_06` proponemos un diagnóstico, pero aplazamos el tratamiento debido a la cantidad de información ausente, mientras que en `TRIAGE_14` y `TRIAGE_15` solicitamos directamente la revisión del registro ante posibles anomalías.
+
+En definitiva, hemos conseguido construir un recomendador que permite conocer de dónde procede cada propuesta, aprovechar la información disponible incluso cuando es incompleta y reconocer aquellas situaciones en las que carecemos de evidencia suficiente para emitir una recomendación.
+
+Cada una de las decisiones introducidas durante su desarrollo responde a una limitación que hemos podido observar experimentalmente sobre los pacientes de triaje.
+
 ## 2. Cuestión de investigación
 
 ## 3. Aplicación interactiva Shiny y despliegue
@@ -1319,26 +2860,51 @@ A diferencia del apartado de preparación de datos, donde la IA me ayudó consid
 
 También he utilizado la IA para contrastar mis interpretaciones y resolver dudas concretas.
 
-- **Prompt: Mi solución a el problema de los NA crees que es correcta? Que otras alternativas ves que no he tenido en cuent?**
+-   **Prompt: Mi solución a el problema de los NA crees que es correcta? Que otras alternativas ves que no he tenido en cuent?**
 
 La IA me explicó que, con el escalado realizado, no podemos distinguir entre una prueba no realizada y una prueba cuyo resultado no activa ninguna alerta. Me propuso distintas alternativas, como mantener las etiquetas de normalidad o crear una matriz auxiliar de disponibilidad de las pruebas. Por el momento he decidido mantener el escalado realizado y tener en cuenta esta limitación cuando desarrolle el recomendador.
 
-- **Prompt: como me recomiendas organizar los apartados y subapartados de la parte de arules, he pensado en: analisis de frecuenacias, reglas iniciales, reglas refinadas, interpretacion resultados (sacar el lift,etc)**
+-   **Prompt: como me recomiendas organizar los apartados y subapartados de la parte de arules, he pensado en: analisis de frecuenacias, reglas iniciales, reglas refinadas, interpretacion resultados (sacar el lift,etc)**
 
 La IA me propuso mantener los 4 apartados pero cambiarles el nombre y dividirlo en subapartados.
 
-
-- **Prompt: No pondria una longitud maxima de 4 atributos en la primera extracción, qué piensas?**
+-   **Prompt: No pondria una longitud maxima de 4 atributos en la primera extracción, qué piensas?**
 
 Inicialmente, la IA propuso limitar la longitud máxima de las reglas mediante `maxlen = 4`. Decidí no establecer esta restricción explícitamente para comprobar primero qué resultados obteníamos con una extracción básica.
 
-- **Prompt: a que se refiere exactamente el enunciado cuando pide relacionar la evidencia observable con los diagnósticos y tratamientos?**
+-   **Prompt: a que se refiere exactamente el enunciado cuando pide relacionar la evidencia observable con los diagnósticos y tratamientos?**
 
 La IA me explicó la necesidad de distinguir entre los atributos disponibles en triaje y aquellos que queremos predecir. A partir de ello usé `appearance` para restringir los antecedentes y consecuentes de las reglas.
 
-- **Prompt: a que se refiere el enunciado con las excepciones o conflictos clínicos? explicamelo con ejemplos**
+-   **Prompt: a que se refiere el enunciado con las excepciones o conflictos clínicos? explicamelo con ejemplos**
 
 La IA me ayudó a entender cómo al añadir un atributo al antecedente puede modificar una recomendación terapéutica. Desarrollamos dos experimentos relacionados con la hemorragia activa y el edema pulmonar, cuyos resultados servirán para diseñar el sistema de recomendación.
+
+#### 4.1.3 Histórico del sistema de recomendación
+
+Durante el desarrollo del recomendador, gran parte de la interacción con la IA ha consistido en compartir los resultados obtenidos tras ejecutar los distintos bloques de código, analizarlos conjuntamente y estudiar posibles mejoras antes de continuar con la implementación.
+
+Por ello, además de las consultas relacionadas con el código, se han realizado numerosas preguntas orientadas a comprender el funcionamiento del sistema y las decisiones metodológicas adoptadas.
+
+A continuación, se recogen algunos de los prompts más importantes:
+
+- **Prompt: que es un sistema de recomendación en nuestro caso? Dame un poco de contexto y explícame cómo podríamos implementarlo**
+
+- **Prompt: he pensado en usar FCA como primer recomendador en vez de reglas de decisión, me parace mas ilustrativo y que es mejor base para ir mejorandolo, que piensas**
+
+- **Prompt: no entiendo los resultados de fca, dame una tabla que lo explique bien**
+
+- **Prompt: me hace falta alguna medida mas,como puedo medir cuanto se ha "acertado"**
+
+Aquí la IA me propuso la medida de compatibilidad, me gustó la idea y la implementé.
+
+- **Prompt: dame la tabla, dame la grafica, genera una grafica mejor, etc.**
+
+En este apartado la IA ha generado practicamente todas las tablas, y todas las gráficas.
+
+- **Promtp: quiero un esquema tipo mermaid o lo que permita un documento quarto del recomendador final**
+
+- **Promtp: perfecciona esta función, crea una función que haga...**
 
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
@@ -1346,11 +2912,15 @@ La IA me ayudó a entender cómo al añadir un atributo al antecedente puede mod
 
 -   Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
 
-- En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo. 
+-   En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo.
 
-- Al discutir los resultados, la IA sugirió centrarnos en representar las reglas con mayor lift argumentando que era la métrica más relevante. El problema es que no detectaba que ese lift estaba disparado simplemente porque las reglas tenían un soporte muy bajo, es decir, correspondían a casos muy poco frecuentes.
+-   Al discutir los resultados, la IA sugirió centrarnos en representar las reglas con mayor lift argumentando que era la métrica más relevante. El problema es que no detectaba que ese lift estaba disparado simplemente porque las reglas tenían un soporte muy bajo, es decir, correspondían a casos muy poco frecuentes.
 
-- Al pedir a la IA que me ayude a organizar el documento tendía a fragmentar demasiado los apartados, por lo que simplemente se limitó a ayudarme a nombrarlos.
+-   Al pedir a la IA que me ayude a organizar el documento tendía a fragmentar demasiado los apartados, por lo que simplemente se limitó a ayudarme a nombrarlos.
+
+- Durante la implementación de la primera versión del recomendador, la IA propuso utilizar directamente el resultado de `get_vector()` como índice para recuperar los atributos del cierre. Al ejecutar el código obtuve el error `invalid subscript type 'S4'`. Después de revisar el problema, se solucionó convirtiendo previamente el resultado mediante `as.numeric()`.
+
+- Una de las primeras propuestas consistía en seleccionar los diagnósticos utilizando únicamente una confianza mínima del 85 % y una compatibilidad del 50 %. Sin embargo, al aplicar estos criterios sobre los 15 pacientes, comprobamos que `TRIAGE_07` seguía recibiendo cuatro diagnósticos y que los registros potencialmente anómalos continuaban recibiendo propuestas. Esto hzp que se revisara el criterio de selección, incorporara la comprobación de los síntomas comunes y desarrollara un mecanismo específico de detección de anomalías.
 
 ### 4.3 Aportación personal y dirección incremental
 
@@ -1358,16 +2928,16 @@ La IA me ayudó a entender cómo al añadir un atributo al antecedente puede mod
 
 -   Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
 
-- El código ha sido escrito la gran parte por mí, la forma de programar de la IA es bastante distinta a la vista en clase, por lo que he preferido entender bien el código.
+-   El código ha sido escrito la gran parte por mí, la forma de programar de la IA es bastante distinta a la vista en clase, por lo que he preferido entender bien el código.
 
-- La IA proponía restringir mucho desde el principio la búsqueda de reglas con Apriori, pero preferí observar primero cómo se comportaba el algoritmo y detectar sus limitaciones antes de aplicar filtros adicionales. Aunque este enfoque alargó bastante el proceso, permitió obtener resultados mucho mejor justificados y más significativos.
+-   La IA proponía restringir mucho desde el principio la búsqueda de reglas con Apriori, pero preferí observar primero cómo se comportaba el algoritmo y detectar sus limitaciones antes de aplicar filtros adicionales. Aunque este enfoque alargó bastante el proceso, permitió obtener resultados mucho mejor justificados y más significativos.
 
-- Además de estudiar distintos valores de soporte, decidí analizar el efecto de modificar la confianza mínima. Los resultados mostraron que aumentar la confianza del 50 % al 90 % apenas reducía el número de reglas en comparación con la eliminación de redundancias.
+-   Además de estudiar distintos valores de soporte, decidí analizar el efecto de modificar la confianza mínima. Los resultados mostraron que aumentar la confianza del 50 % al 90 % apenas reducía el número de reglas en comparación con la eliminación de redundancias.
 
-- Decidí darle más importancia a medidas de interés como el leverage en vez que al lift o la confianza para llegar a las conclusiones obtenidas, esto porque tuve en cuenta que el lift se dejaba influenciar mucho por reglas poco frecuentes o de "nicho".
+-   Decidí darle más importancia a medidas de interés como el leverage en vez que al lift o la confianza para llegar a las conclusiones obtenidas, esto porque tuve en cuenta que el lift se dejaba influenciar mucho por reglas poco frecuentes o de "nicho".
 
-- En general la organización del apartado de reglas de asociación, y el código han sido dirigidos y escritos por mí, también la interpretación de las medidas de interés.
+-   En general la organización del apartado de reglas de asociación, y el código han sido dirigidos y escritos por mí, también la interpretación de las medidas de interés.
 
+- Para el recomendador inicialmente se planteó utilizar únicamente reglas de asociación para construir la primera versión del recomendador. Sin embargo, propuse comenzar utilizando exclusivamente FCA, con la intención de estudiar hasta qué punto podíamos realizar recomendaciones mediante inferencia exacta y comprobar posteriormente qué mejoras aportaba la incorporación de las reglas de asociación.
 
-
-
+- La idea inicial del recomendador la planteé por mi cuenta y posteriormente la fui perfeccionando con ayuda de la IA. Mi propuesta consistía en utilizar primero FCA para realizar inferencias exactas y aprovechar después el carácter probabilístico de las reglas de asociación para tratar aquellos casos con información incompleta o ruido en los datos. A partir de ahí, hemos ido construyendo el recomendador de forma incremental, analizando los resultados de cada experimento e introduciendo mejoras a medida que detectábamos errores y limitaciones.
