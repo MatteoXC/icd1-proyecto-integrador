@@ -7,7 +7,161 @@ format:
     theme: cosmo
     toc: true
     toc-location: left
-    toc-depth: 3
+    toc-depth: 4
+    toc-expand: 2
+    grid:
+      sidebar-width: 270px
+      body-width: 880px
+      margin-width: 140px
+    include-in-header:
+      text: |
+        <style>
+        /* Memoria clínica · Quarto HTML con tema claro */
+        :root {
+          --mc-ink: #19304a;
+          --mc-green: #006d68;
+          --mc-line: #d7e3e7;
+          --mc-muted: #486079;
+          --mc-bg: #f3f7f9;
+        }
+        body {
+          font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+          color: #263c50;
+          line-height: 1.68;
+          background: #fff;
+        }
+        main#quarto-document-content { min-width: 0; font-size: 17px; }
+        main p, main li { overflow-wrap: break-word; }
+        main > p, main section > p, main section > ul, main section > ol {
+          max-width: 78ch;
+        }
+        main p { margin-bottom: 1.05em; }
+        main li + li { margin-top: .35em; }
+        main a:not(.anchorjs-link):not(.btn) { color: var(--mc-green); text-underline-offset: .17em; }
+        main :is(h1,h2,h3,h4,h5) {
+          color: var(--mc-ink); line-height: 1.25; text-wrap: balance;
+          font-weight: 700; letter-spacing: -.019em;
+        }
+
+        #title-block-header {
+          background: linear-gradient(118deg,#112940 12%,#143b51 67%,#105a61);
+          border-radius: 14px; padding: clamp(1.4rem,4vw,2.7rem);
+          margin: 1.65rem 0 2.45rem; color: #fff;
+          box-shadow: 0 9px 24px #132f4412; position: relative; isolation: isolate;
+        }
+        #title-block-header::after {
+          content: ""; position: absolute; z-index: -1; bottom: 1.2rem; right: 0;
+          width: 28%; height: 5.7rem; opacity: .9;
+          background: url("data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjgwIiBoZWlnaHQ9IjExMCIgdmlld0JveD0iMCAwIDI4MCAxMTAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PGRlZnM+PHBhdHRlcm4gaWQ9ImciIHdpZHRoPSIxNCIgaGVpZ2h0PSIxNCIgcGF0dGVyblVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHBhdGggZD0iTTAgMTRWMEgxNCIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYTNlNmVlIiBzdHJva2Utb3BhY2l0eT0iLjE2Ii8+PC9wYXR0ZXJuPjwvZGVmcz48cmVjdCB3aWR0aD0iMjgwIiBoZWlnaHQ9IjExMCIgZmlsbD0idXJsKCNnKSIvPjxwYXRoIGQ9Ik0wIDYwSDQ1UTUxIDYwIDU2IDU0UTYyIDQ3IDY3IDU1TDcyIDYwSDk2TDEwMiA2NkwxMTMgMTVMMTIzIDkxTDEzMiA2MEgxNTZRMTYzIDYwIDE3MSA0OFExODIgMzQgMTkyIDQ4UTIwMSA2MCAyMTEgNjBIMjgwIiBzdHJva2U9IiM2ZGU0ZDEiIHN0cm9rZS13aWR0aD0iMi40IiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBmaWxsPSJub25lIi8+PGNpcmNsZSBjeD0iMjM4IiBjeT0iNjAiIHI9IjQiIGZpbGw9IiNjNmZmZjciLz48L3N2Zz4=") right center / contain no-repeat;
+        }
+        #title-block-header h1.title {
+          color: #fff; font-size: clamp(1.65rem, 3.1vw, 2.48rem);
+          margin: 0; line-height: 1.16; letter-spacing: -.032em; text-wrap: balance;
+        }
+        #title-block-header .quarto-title-meta { margin-top: 2rem; gap: .75rem; width: 72%; }
+        #title-block-header .quarto-title-meta-heading {
+          font-size: .73rem; font-weight: 700; letter-spacing: .09em;
+          color: #87e3d6; text-transform: uppercase; opacity: 1;
+        }
+        #title-block-header .quarto-title-meta-contents p { color: #fff; margin: .15rem 0 0; font-size: .96rem; }
+        #title-block-header #quarto-code-tools-source, #title-block-header .code-tools-button { color: #fff; }
+        main section > p:has(> strong:only-child) { margin-top: 1.55rem; }
+        main p > strong:only-child { color: var(--mc-ink); }
+        main strong { font-weight: 650; }
+        main blockquote { border-left: 3px solid #309d91; color: #25465b; background: #f0f8f7; padding: 1rem 1.25rem; }
+        main blockquote p:last-child { margin-bottom: 0; }
+        main .callout-important { background-color: #fff8f4; }
+        main .callout-tip { background-color: #f0f9f7; }
+        main .callout .callout-title { font-weight: 700; }
+        main .cell, main .cell-output, main .quarto-float { min-width: 0; max-width: 100%; }
+        main .mermaid { overflow-x: auto; }
+        main pre { tab-size: 2; }
+        #TOC { max-height: calc(100vh - 5rem); overflow-y: auto; scrollbar-width: thin; }
+        @media (max-width: 760px) {
+          #title-block-header::after { display: none; }
+          #title-block-header .quarto-title-meta { width: 100%; }
+          main table.table { font-size: .83rem; }
+        }
+        @media print {
+          #title-block-header { background: white; box-shadow: none; padding: 0; }
+          #title-block-header :is(h1.title,.quarto-title-meta-heading,.quarto-title-meta-contents p) { color: #122e46; }
+          #title-block-header::after { display: none; }
+        }
+        main section > h2 {
+          font-size: 1.85rem; margin: 3rem 0 1.35rem;
+          border-bottom: 2px solid var(--mc-line); padding-bottom: .6rem;
+        }
+        main section > h3 {
+          font-size: 1.5rem; margin: 2.45rem 0 1rem;
+          border-left: 4px solid var(--mc-green); padding-left: .72rem;
+        }
+        main section > h4 { font-size: 1.26rem; margin: 2rem 0 .85rem; color: var(--mc-green); }
+        main section > h5 { font-size: 1.1rem; margin: 1.65rem 0 .65rem; }
+
+        #TOC { font-size: .9rem; line-height: 1.42; }
+        #TOC #toc-title { font-weight: 700; color: var(--mc-ink); }
+        #TOC ul li a.nav-link { padding-block: .32rem; color: var(--mc-muted); }
+        #TOC ul li a.nav-link:is(.active,:hover) {
+          color: var(--mc-green) !important; border-left-color: var(--mc-green) !important;
+          background: #edf7f6; font-weight: 600;
+        }
+        /* Nombres clínicos largos y resultados de consola */
+        main :is(p,li,td,th) code:not(.sourceCode) {
+          color: #075e61; background: #eaf5f3; font-size: .87em;
+          padding: .08em .28em; border-radius: 4px; white-space: normal; overflow-wrap: anywhere;
+        }
+        main details.code-fold { margin: .9rem 0; }
+        main details.code-fold > summary {
+          color: var(--mc-green); font-size: .9rem; font-weight: 600;
+          cursor: pointer; width: fit-content; padding: .2rem 0;
+        }
+        main div.sourceCode, main .cell-output-stdout pre {
+          border: 1px solid var(--mc-line); border-radius: 8px; background: var(--mc-bg);
+        }
+        main .cell-output-stdout pre {
+          padding: .9rem 1rem; color: #243e56; line-height: 1.5; font-size: .86rem;
+          max-height: 26rem; overflow: auto; white-space: pre;
+        }
+        main .cell-output-stdout pre code { white-space: inherit; }
+        main .cell-output-display:has(table) { max-width: 100%; overflow-x: auto; }
+        main table:not(.pagedtable-table):not(.pagedtable table) {
+          width: 100%; border-collapse: collapse; font-size: .9rem; line-height: 1.46;
+          margin: .5rem 0 1.5rem; color: var(--mc-ink);
+        }
+        main table:not(.pagedtable-table):not(.pagedtable table) :is(td,th) {
+          padding: .64rem .75rem; border: 0; border-bottom: 1px solid var(--mc-line);
+          vertical-align: top; overflow-wrap: anywhere; font-variant-numeric: tabular-nums;
+        }
+        main table:not(.pagedtable-table):not(.pagedtable table) thead th {
+          background: #203d56; color: white; font-weight: 600; box-shadow: none;
+          overflow-wrap: normal;
+        }
+        main table:not(.pagedtable-table):not(.pagedtable table) tbody tr:nth-child(even) > td { background: #f4f8fa; }
+        main table:not(.pagedtable-table):not(.pagedtable table) tbody tr:hover > td { background: #e4f4f1; }
+        main .cell-output-display table:has(thead tr > :nth-child(6)) {
+          min-width: 54rem; font-size: .84rem !important;
+        }
+        main :is(caption,figcaption,.quarto-float-caption) {
+          color: var(--mc-muted); font-size: .9rem; line-height: 1.45; text-align: left;
+        }
+        main caption { caption-side: top; padding: .65rem 0; font-weight: 600; }
+        main figure { margin: 1.5rem auto; }
+        main .callout { margin-block: 1.5rem; border-radius: 7px; }
+        main .callout .callout-body { font-size: .97rem; }
+        @media (max-width: 700px) {
+          main#quarto-document-content { font-size: 16px; }
+          main section > h2 { font-size: 1.55rem; }
+          main section > h3 { font-size: 1.32rem; }
+          #title-block-header .quarto-title-meta { grid-template-columns: 1fr; }
+        }
+        @media print {
+          main .cell-output-stdout pre, main .cell-output-display:has(table) { max-height: none; overflow: visible; }
+          main .cell-output-stdout pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+          main table:not(.pagedtable-table):not(.pagedtable table) thead th { color: #19304a; background: #eef4f7; }
+          main .cell-output-display table:has(thead tr > :nth-child(6)) { min-width: 0; }
+          main :is(h2,h3,h4,h5) { break-after: avoid; }
+        }
+        </style>
     toc-title: "Contenido"
     number-sections: false
     code-fold: true
