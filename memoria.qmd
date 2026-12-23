@@ -4127,7 +4127,7 @@ Estas hipótesis se contrastarán experimentalmente utilizando los mismos pacien
 
 Nuestro problema pertenece al ámbito de la **clasificación multietiqueta** (*multi-label classification*), ya que un mismo paciente puede presentar simultáneamente varios diagnósticos y recibir diferentes recomendaciones terapéuticas.
 
-Utilizaremos una estrategia de agregación *micro-average*, acumulando los aciertos y errores de todos los pacientes antes de calcular las métricas.
+Para evaluar globalmente el rendimiento de cada recomendador utilizaremos una estrategia de agregación *micro-average*, acumulando los aciertos y errores de todos los pacientes antes de calcular las métricas [1].
 
 Sea $Y_i$ el conjunto de etiquetas registradas para el paciente $i$ y $\hat{Y}_i$ el conjunto de etiquetas propuestas por el recomendador. Definimos:
 
@@ -4149,7 +4149,7 @@ A partir de estas cantidades, calcularemos las siguientes métricas de forma ind
 
 **Compromiso entre precisión y cobertura**
 
-La posibilidad de abstenerse está relacionada con la clasificación selectiva (*Selective Classification*), donde se analiza la relación entre el rendimiento de un modelo y la proporción de ejemplos para los que decide emitir una predicción.
+La posibilidad de abstenerse está relacionada con la clasificación selectiva (*Selective Classification*), donde se estudia el compromiso entre el riesgo de error y la cobertura del modelo [2].
 
 En nuestro caso, cuando el sistema se abstiene, no genera falsos positivos, pero las etiquetas que deja sin recuperar se contabilizan como falsos negativos. Por tanto, aumentar las restricciones del recomendador podría mejorar su precisión a costa de reducir su cobertura y sensibilidad.
 
@@ -4714,7 +4714,197 @@ calcular_error_contra <- function(predicciones, X, Y_dx) {
 
 Dado que estas restricciones coinciden con los controles incorporados al motor híbrido, esta última métrica mide el cumplimiento de los criterios de seguridad definidos en el proyecto. Por tanto, sus resultados deberán interpretarse teniendo en cuenta que el motor híbrido ha sido diseñado específicamente para evitar estos conflictos.
 
+### 2.4 Experimentos y resultados
 
+Evaluamos los tres motores de inferencia utilizando ambos esquemas de escalado conceptual sobre los mismos 1.500 pacientes de prueba, obteniendo un total de seis configuraciones experimentales.
+
+```{r}
+predicciones <- lapply(modelos, function(modelo) {
+
+  X <- X_test[, modelo$observables]
+
+  pacientes <- seq_len(nrow(X))
+
+  list(
+    FCA = lapply(pacientes, function(i) {
+      motor_fca(X[i, ], modelo)
+    }),
+
+    Apriori = lapply(pacientes, function(i) {
+      motor_apriori(X[i, ], modelo)
+    }),
+
+    Hibrido = lapply(pacientes, function(i) {
+      motor_hibrido(X[i, ], modelo, na_test[i])
+    })
+  )
+})
+```
+
+Calculamos las métricas de rendimiento para cada configuración, diferenciando entre diagnósticos y recomendaciones terapéuticas.
+
+```{r}
+resultados <- imap_dfr(predicciones, function(motores, escalado) {
+
+  imap_dfr(motores, function(pred, motor) {
+
+    dx <- calcular_metricas(pred, Y_test_dx)
+
+    rec <- calcular_metricas(pred, Y_test_rec)
+
+    rec$Error_contra <- calcular_error_contra(
+      pred, X_test, Y_test_dx
+    )
+
+    bind_rows(
+      Diagnosticos = dx,
+      Tratamientos = rec,
+      .id = "Tipo"
+    ) |>
+      mutate(
+        Escalado = escalado,
+        Motor = motor,
+        .before = 1
+      )
+  })
+})
+```
+
+**Resultados de la predicción de diagnósticos**
+
+```{r}
+resultados |>
+  filter(Tipo == "Diagnosticos") |>
+  select(-Tipo, -Error_contra) |>
+  mutate(across(where(is.numeric), ~ .x * 100)) |>
+  kable(
+    digits = 2,
+    caption = "Rendimiento en la predicción de diagnósticos (%)"
+  )
+```
+Observamos que FCA obtiene la mayor precisión con ambos escalados, aunque también presenta la menor cobertura. Por el contrario, Apriori consigue proporcionar diagnósticos para todos los pacientes y recuperar todas las etiquetas registradas, a costa de introducir un mayor número de falsos positivos.
+
+El motor híbrido consigue mantener la cobertura y el recall del 100 % de Apriori, aumentando considerablemente su precisión y obteniendo el mejor F1 en ambos experimentos.
+
+También resulta interesante comprobar que el escalado simplificado mejora el rendimiento de los tres motores en términos de F1, especialmente en FCA, cuya cobertura aumenta del 89,80 % al 92,87 %.
+
+**Resultados de la predicción de tratamientos**
+
+```{r}
+resultados |>
+  filter(Tipo == "Tratamientos") |>
+  select(-Tipo) |>
+  mutate(across(where(is.numeric), ~ .x * 100)) |>
+  kable(
+    digits = 2,
+    caption = "Rendimiento en la predicción de tratamientos (%)"
+  )
+```
+
+En el caso de los tratamientos, volvemos a observar que FCA obtiene la mayor precisión, aunque su cobertura disminuye hasta el 79,67 % con el escalado original.
+
+En esta ocasión, Apriori obtiene el mejor F1, alcanzando el 95 % con el escalado simplificado. Sin embargo, también propone al menos una recomendación incompatible en todos los pacientes que presentan alguna de las restricciones terapéuticas consideradas.
+
+Por su parte, el motor híbrido consigue mantener una cobertura del 97,40 % con ambos escalados y reducir a cero los conflictos detectados, aunque presenta un recall inferior al de Apriori.
+
+Esta diferencia muestra la importancia de complementar las métricas tradicionales de clasificación con criterios específicos del problema que estamos estudiando.
+
+**Compromiso entre precisión y cobertura**
+
+Para visualizar conjuntamente ambas métricas, representamos las seis configuraciones experimentales diferenciando entre diagnósticos y tratamientos.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 5
+
+ggplot(
+  resultados,
+  aes(
+    x = Cobertura,
+    y = Precision,
+    color = Motor,
+    shape = Escalado
+  )
+) +
+  geom_point(size = 4) +
+  facet_wrap(~ Tipo) +
+  scale_color_manual(
+    values = c(
+      "FCA" = "#3B82F6",
+      "Apriori" = "#E69F00",
+      "Hibrido" = "#009E73"
+    )
+  ) +
+  scale_x_continuous(labels = scales::label_percent()) +
+  scale_y_continuous(labels = scales::label_percent()) +
+  coord_cartesian(
+    xlim = c(0.75, 1.01),
+    ylim = c(0.88, 1.01)
+  ) +
+  labs(
+    title = "Compromiso entre precisión y cobertura",
+    x = "Cobertura",
+    y = "Precisión"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "bottom",
+    panel.grid.minor = element_blank()
+  )
+```
+
+Observamos que el motor híbrido se sitúa en la zona superior derecha de ambas gráficas, combinando una precisión cercana a la de FCA con una cobertura próxima a la de Apriori.
+
+**Comprobación de las restricciones terapéuticas**
+
+Ante las diferencias observadas en la tasa de error por contraindicación, comprobamos si los propios tratamientos registrados en el histórico cumplen las restricciones que hemos establecido.
+
+```{r}
+tratamientos_reales <- lapply(
+  seq_len(nrow(Y_test_rec)),
+  function(i) {
+    colnames(Y_test_rec)[Y_test_rec[i, ] == 1]
+  }
+)
+
+calcular_error_contra(
+  tratamientos_reales,
+  X_test,
+  Y_test_dx
+)
+```
+
+Curiosamente, el 38,46 % de los pacientes sujetos a alguna restricción presenta al menos un tratamiento registrado que nuestro recomendador considera incompatible.
+
+Esto permite explicar parcialmente la disminución del recall del motor híbrido, ya que nuestros controles pueden descartar recomendaciones presentes en el propio histórico.
+
+Por tanto, obtener una tasa de error por contraindicación del 0 % demuestra el cumplimiento de las restricciones programadas, aunque no garantiza la validez clínica de las recomendaciones.
+
+### 2.5 Conclusiones
+
+Una vez realizados los experimentos, podemos retomar las tres hipótesis planteadas al inicio de la investigación.
+
+- **H1. Inferencia exacta frente a probabilística.** Se cumple en los experimentos realizados. FCA obtiene la mayor precisión en todas las configuraciones, aunque también presenta la menor cobertura. Por su parte, Apriori consigue realizar propuestas para todos los pacientes, a costa de introducir un mayor número de falsos positivos.
+
+- **H2. Combinación de ambas técnicas.** Los resultados respaldan esta hipótesis, especialmente en la predicción de diagnósticos, donde el motor híbrido alcanza un F1 del 99,02 % manteniendo una cobertura del 100 %. En los tratamientos, aunque Apriori obtiene un F1 superior, el híbrido consigue una mayor precisión y evita los conflictos terapéuticos definidos durante su diseño.
+
+- **H3. Influencia del escalado conceptual.** Se cumple parcialmente. Como esperábamos, simplificar el escalado aumenta la cobertura de FCA. Sin embargo, introducir un mayor nivel de detalle no se traduce necesariamente en una mayor precisión. De hecho, el escalado simplificado obtiene resultados similares o superiores en cinco de las seis comparaciones de F1.
+
+Uno de los resultados que más nos ha llamado la atención es que, eliminando únicamente cinco atributos, hemos conseguido reducir un 28,13 % el número de reglas de asociación sin observar una pérdida generalizada de rendimiento.
+
+::: {.callout-note appearance="simple"}
+### Respuesta a la pregunta de investigación
+
+En nuestro conjunto de datos, la combinación de FCA y reglas de asociación permite aprovechar la elevada precisión de la inferencia exacta y la capacidad de generalización de las reglas probabilísticas, consiguiendo un equilibrio favorable entre precisión y cobertura.
+
+Además, hemos comprobado que aumentar la complejidad del escalado conceptual no garantiza mejores resultados, por lo que una representación más sencilla puede resultar suficiente para nuestro problema.
+:::
+
+**Referencias bibliográficas**
+
+[1] E. Loza Mencía y F. Janssen, "Learning rules for multi-label classification: a stacking and a separate-and-conquer approach", *Machine Learning*, 2016. [DOI](https://doi.org/10.1007/s10994-016-5552-1).
+
+[2] Y. Geifman y R. El-Yaniv, "SelectiveNet: A Deep Neural Network with an Integrated Reject Option", *Proceedings of the 36th International Conference on Machine Learning*, pp. 2151-2159, 2019. [Artículo](https://proceedings.mlr.press/v97/geifman19a.html).
 
 ## 3. Aplicación interactiva Shiny y despliegue
 

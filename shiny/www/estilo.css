@@ -1,0 +1,60 @@
+:root{--ink:#132f47;--muted:#536b7d;--teal:#007469;--line:#dae5eb}
+body{background:#f3f7fa;color:var(--ink);font:15px/1.53 "Segoe UI",Arial,sans-serif}
+.container-fluid{padding:0}
+.marco{max-width:1260px;padding:0 36px;margin:auto}
+header{background:#112e46;color:white}
+.fila,.marca{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.marca{font-size:25px;font-weight:700;letter-spacing:-.7px;padding:13px 0}
+.contexto,.estado{font-size:12px;letter-spacing:1.2px;font-weight:600;color:#bceae5}
+.estado{color:var(--muted);margin:18px 0 10px}
+h1,h3,h4{font-weight:650;line-height:1.2;letter-spacing:-.5px}
+h1{font-size:32px;margin:26px 0 6px}
+h3{font-size:19px;margin:0 0 12px}
+h4{font-size:16px;margin:22px 0 8px}
+p{color:var(--muted);font-size:14px}
+.intro{margin-bottom:22px;font-size:15px}
+.layout{display:grid;grid-template-columns:370px minmax(0,1fr);gap:24px;padding-bottom:48px}
+aside,main,.dos>*{min-width:0}
+.panelx,.indicadores>div{background:white;border:1px solid var(--line);border-radius:14px;padding:21px;margin-bottom:14px;box-shadow:0 2px 6px #14354a05}
+.indicadores,.dos{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.indicadores>div{padding:16px 21px}
+.indicadores small{font-size:14px;color:var(--muted)}
+.indicadores strong{font-size:31px;display:block;line-height:1.2;margin-top:3px;font-variant-numeric:tabular-nums}
+.indicadores>div:last-child{background:#0b6865;color:white;border-color:#0b6865}
+.indicadores>div:last-child small{color:#d1f6ef}
+.dos{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:0}
+.shiny-input-container:not(.shiny-input-container-inline){width:100%;margin-bottom:12px}
+label.control-label{font-size:13px;font-weight:600}
+.form-control,.selectize-input{border:1px solid #cbd9e1;border-radius:7px;box-shadow:none;background:#fbfdff}
+.selectize-control.multi .selectize-input>div,.chip,.badge2{border:0;background:#e4f6f2;color:#00655f;border-radius:5px;padding:4px 8px;font-size:12px}
+.selectize-control.multi .selectize-input>div{white-space:normal}
+.chip{display:inline-block;margin:3px;overflow-wrap:anywhere}
+.badge2{font-weight:bold;white-space:nowrap;border-radius:20px;padding:5px 12px}
+.fila h3{margin:0}
+aside .fila{margin-bottom:18px}
+a,summary{color:var(--teal);font-weight:600;cursor:pointer;font-size:14px}
+summary{display:list-item}
+details[open] summary{margin-bottom:10px}
+.nav-tabs{display:flex;border-color:#cddde6;margin:0 0 15px}
+.nav-tabs>li>a,.nav-tabs>li.active>a,.nav-tabs>li.active>a:focus,.nav-tabs>li.active>a:hover{background:none;border:none;border-bottom:3px solid transparent;color:var(--muted);padding:11px 16px}
+.nav-tabs>li.active>a,.nav-tabs>li.active>a:focus,.nav-tabs>li.active>a:hover{color:var(--teal);border-bottom-color:var(--teal)}
+.riesgo{border-left:4px solid #dfa02c;background:#fff3dc;color:#724108;padding:13px 18px;border-radius:8px;margin-bottom:14px}
+.rojo{border-color:#ca5250;background:#ffe8e6;color:#8e3030}
+.hallazgo,.episodio{border-top:1px solid #e6eef1;margin-top:13px;padding-top:12px}
+.hallazgo small{display:block;color:var(--muted);font:12px/1.6 monospace;overflow-wrap:anywhere}
+.arco{display:grid;grid-template-columns:1fr 70px 1fr;align-items:center;margin:10px 0;gap:6px}
+.nodo{border-radius:9px;background:#eef4fa;font:13px/1.55 monospace;padding:13px;overflow-wrap:anywhere}
+.destino{background:#dff4ef;color:#075e56}
+.flecha{text-align:center;color:var(--teal);font-size:12px}
+.flecha div{font-size:24px;line-height:1}
+.scroll{overflow:auto;max-height:465px}
+table{width:100%;font-size:13px}
+th,td{padding:9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:#eff5f7}
+td:nth-child(-n+2){min-width:170px;overflow-wrap:anywhere}
+@media(max-width:950px){.layout{grid-template-columns:320px minmax(0,1fr);gap:14px}.marco{padding:0 15px}.panelx,.indicadores>div{padding:14px}.nav-tabs>li>a{padding:10px 8px}}
+@media(max-width:760px){.layout{display:block}.contexto{font-size:10px;letter-spacing:.3px}.indicadores{gap:5px}.indicadores>div{padding:10px}.indicadores small{font-size:12px}.nav-tabs>li>a,.nav-tabs>li.active>a{font-size:13px;padding:10px 6px}.arco{grid-template-columns:1fr 44px 1fr}.nodo{font-size:11px;padding:7px}.marca{font-size:20px}h1{font-size:26px}}
+.red{display:grid;grid-template-columns:58% 42%;align-items:center;margin:15px 0}
+.rama{display:grid;grid-template-columns:minmax(0,1fr) 65px;align-items:center;margin:6px 0}
+.red .destino{border-left:3px solid #289e93}
+@media(max-width:760px){.rama{grid-template-columns:minmax(0,1fr) 47px}.flecha{font-size:10px}}
