@@ -521,11 +521,7 @@ image(
 )
 ```
 
-La representación gráfica de los primeros 100 pacientes permite apreciar el carácter disperso de la matriz, con un claro predominio de espacios vacíos. Sin embargo, también se observan concentraciones verticales de determinados atributos y agrupaciones de ítems activos en algunos pacientes, lo que sugiere la existencia de posibles patrones de coocurrencia que estudiaremos posteriormente mediante reglas de asociación.
-
-Entre los atributos más frecuentes destacan la hipertensión como antecedente (`RF_Hypertension`), presente en el 61,29 % de los pacientes, la disnea (`SYM_Dyspnea`), con un 54,01 %, y la edad igual o superior a 65 años, con un 48,99 %.
-
-Esta elevada prevalencia de determinados atributos deberá tenerse en cuenta en la posterior extracción de reglas de asociación, ya que podrían aparecer en numerosas reglas sin aportar necesariamente conocimiento clínico relevante.
+La representación de los primeros 100 pacientes permite apreciar el carácter disperso de la matriz, así como posibles patrones de coocurrencia entre atributos que estudiaremos posteriormente mediante reglas de asociación.
 
 En resumen, para dejar los datos listos hemos cruzado los dos ficheros originales comprobando que encajan al 100% en los 7.500 pacientes, y hemos sustituido las etiquetas antiguas del hospital por nuestro propio escalado sobre las **10 variables numéricas**.
 
@@ -624,13 +620,11 @@ tabla_frecuencias |>
   )
 ```
 
-A partir de la gráfica y la tabla anteriores, podemos anticipar dos posibles problemas en la extracción de reglas de asociación:
+Observamos dos aspectos que debemos tener en cuenta al extraer las reglas de asociación:
 
--   **Efecto de la prevalencia:** la hipertensión como antecedente es el atributo más frecuente (61,29 %), seguido de la disnea (54,01 %) y la edad igual o superior a 65 años (48,99 %). La elevada prevalencia de estos atributos podría generar reglas con un soporte elevado y, cuando aparecen como consecuentes, una **confianza elevada** sin que necesariamente exista una asociación relevante. Por ello, será necesario considerar otras medidas de interés, como el lift.
+- **Efecto de la prevalencia:** atributos muy frecuentes, como `RF_Hypertension`, pueden generar reglas con una confianza elevada cuando aparecen como consecuentes, sin que necesariamente exista una asociación relevante. Por ello, consideraremos también el lift.
 
--   **Relaciones triviales del escalado conceptual:** encontramos atributos correspondientes a distintos umbrales de una misma variable, como `SpO2_pct <= 87` y `SpO2_pct <= 91`. Por construcción, el primero implica necesariamente al segundo, por lo que encontrar una regla entre ambos no aportaría conocimiento clínico nuevo. Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
-
-Estos dos aspectos nos permitirán estudiar posteriormente las limitaciones de una extracción ingenua de reglas de asociación y justificar la necesidad de refinar nuestro método.
+- **Relaciones triviales del escalado:** por construcción, `SpO2_pct <= 87` implica `SpO2_pct <= 91`, por lo que una regla entre ambos atributos no aportaría conocimiento clínico nuevo.
 
 **Prevalencia de los diagnósticos clínicos (DX\_)**
 
@@ -672,16 +666,11 @@ tabla_frecuencias |>
   )
 ```
 
-En el caso de las recomendaciones terapéuticas, las diferencias de prevalencia son todavía más acusadas. Mientras que la administración de antibióticos intravenosos de amplio espectro aparece en el 22,92 % de los pacientes, encontramos actuaciones mucho menos frecuentes, como:
+Entre las recomendaciones terapéuticas encontramos grandes diferencias de prevalencia. Mientras que la administración de antibióticos intravenosos aparece en el 22,92 % de los pacientes, la restricción de fluidos (1,48 %) y la recomendación de evitar la anticoagulación (2,92 %) son mucho menos frecuentes.
 
--   Restricción de fluidos y uso precoz de vasopresores: **1,48 %**.
--   Recomendación de evitar la anticoagulación: **2,92 %**.
+Estas últimas podrían estar relacionadas con excepciones o contraindicaciones de los tratamientos habituales, pero quedarían excluidas con un soporte mínimo del 5 %.
 
-Estas últimas resultan especialmente interesantes para nuestro sistema, ya que podrían estar relacionadas con excepciones o contraindicaciones de los tratamientos habituales. Sin embargo, ambas quedarían directamente excluidas si estableciésemos un soporte mínimo del 5 %.
-
-En resumen, hemos visto que no todos los atributos tienen la misma frecuencia y que algunos de los menos frecuentes pueden ser especialmente interesantes para nuestro problema, como las recomendaciones relacionadas con la restricción de fluidos o la anticoagulación.
-
-Por ello, comenzaremos aplicando Apriori con unos valores iniciales de soporte y confianza, para comprobar qué reglas obtenemos, cuáles quedan fuera y cómo podemos mejorar los resultados modificando estos parámetros.
+A continuación, aplicaremos Apriori para comprobar cómo afectan los valores de soporte y confianza a las reglas obtenidas.
 
 #### 1.2.2 Extracción inicial de reglas de asociación
 
@@ -760,7 +749,7 @@ Por tanto, muchas de las reglas obtenidas, aunque sean estadísticamente interes
 
 Tras analizar los resultados de la primera extracción, vamos a introducir una serie de mejoras para reducir el número de reglas y obtener asociaciones que se ajusten mejor a nuestro objetivo.
 
-##### **Restricción de antecedentes y consecuentes**
+##### Restricción de antecedentes y consecuentes
 
 El primer cambio consiste en utilizar el parámetro `appearance` de Apriori para controlar qué atributos pueden aparecer en cada lado de la regla.
 
@@ -865,7 +854,7 @@ Sin embargo, seguimos encontrando reglas que aportan prácticamente la misma inf
 
 Esto nos indica que, además de restringir la extracción, será necesario **eliminar aquellas reglas que resulten redundantes**.
 
-##### **Ajuste del soporte mínimo**
+##### Ajuste del soporte mínimo
 
 Aunque hemos conseguido reducir considerablemente el número de reglas, seguimos utilizando un soporte mínimo del 5 %. Como vimos en el análisis de frecuencias, este valor deja fuera algunas **recomendaciones terapéuticas** que pueden ser interesantes para nuestro problema.
 
@@ -926,7 +915,7 @@ Observamos que al reducir el soporte mínimo aumenta considerablemente el númer
 
 Por ello, vamos a estudiar si aumentando la **confianza mínima** podemos reducir el número de reglas sin perder los diagnósticos y tratamientos que hemos recuperado.
 
-##### **Ajuste de la confianza mínima**
+##### Ajuste de la confianza mínima
 
 ```{r}
 reglas_conf50 <- lista_reglas[["1%"]]
@@ -965,15 +954,11 @@ tibble(
   )
 ```
 
-Al aumentar la confianza mínima del 50 % al 90 %, observamos que el número de reglas únicamente se reduce un 10,80 %, debido a que gran parte de las reglas obtenidas ya presentan valores de confianza muy elevados.
+Al aumentar la confianza mínima del 50 % al 90 %, el número de reglas únicamente se reduce un 10,80 %, ya que muchas presentan una confianza elevada. Aunque mantenemos los 11 diagnósticos y los 13 tratamientos, podríamos perder asociaciones interesantes con determinados perfiles clínicos.
 
-Aunque con las tres configuraciones conseguimos mantener los 11 diagnósticos y los 13 tratamientos, esto no significa que conservemos todas las asociaciones interesantes relacionadas con ellos. Un mismo diagnóstico o tratamiento puede estar asociado a distintos perfiles clínicos, algunos con una confianza menor.
+Por ello, mantenemos un **soporte mínimo del 1 % y una confianza mínima del 50 %**. Para reducir el número de reglas, estudiaremos otras medidas de interés y eliminaremos las redundancias.
 
-Por ello, se decide mantener por el momento un **soporte mínimo del 1 % y una confianza mínima del 50 %**. De esta forma, conservamos una mayor variedad de patrones clínicos, especialmente aquellos relacionados con patologías minoritarias, comorbilidades o contraindicaciones terapéuticas.
-
-Como aumentar la confianza tampoco soluciona el problema del elevado número de reglas, vamos a estudiar otras medidas de interés y eliminar aquellas reglas que sean redundantes.
-
-##### **Comparación de medidas de interés**
+##### Comparación de medidas de interés
 
 Hasta ahora hemos utilizado el soporte, la confianza y el lift para analizar las reglas obtenidas. Vamos a incorporar también el leverage y la conviction para comprobar si, dependiendo de la medida utilizada, destacan unas asociaciones clínicas u otras.
 
@@ -1011,21 +996,19 @@ reglas_refinadas |>
   inspect()
 ```
 
-Observamos que, dependiendo de la medida utilizada para ordenar las reglas, destacan distintos tipos de asociaciones:
+Dependiendo de la medida utilizada, destacan distintos tipos de asociaciones:
 
--   **Lift:** destacan las reglas que tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, como la que combina `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated`, con un lift de 67,57 y un soporte del 1,03 %. Esto refleja una de las limitaciones del lift que hemos visto en clase: tiende a destacar asociaciones de nicho debido a la baja frecuencia del consecuente. Sin embargo, en nuestro problema esto también puede resultar ventajoso, ya que nos permite identificar recomendaciones terapéuticas poco frecuentes que podrían tener importancia clínica.
+- **Lift:** la combinación de `Lactate_mmol_L >= 4` y `LAB_NTproBNP_Elevated` implica `REC_Restrict_Fluids_Early_Vasopressors`, con un lift de 67,57 y un soporte del 1,03 %. Aunque el lift puede favorecer asociaciones de nicho, en nuestro caso resulta útil para identificar recomendaciones poco frecuentes.
 
--   **Leverage:** destacan asociaciones más frecuentes, como `LAB_CRP_Elevated` =\> `REC_IV_Broad_Spectrum_Antibiotics`, con un soporte del 22,92 %, un lift de 3,41 y un leverage de 0,162. Aunque su lift es mucho menor que el de las reglas anteriores, la diferencia entre la frecuencia conjunta observada y la esperada bajo independencia es mayor.
+- **Leverage:** destaca `LAB_CRP_Elevated` => `REC_IV_Broad_Spectrum_Antibiotics`, con un leverage de 0,162. Aunque su lift es menor (3,41), presenta una mayor diferencia absoluta entre la frecuencia observada y la esperada bajo independencia.
 
--   **Conviction:** encontramos reglas como `RF_Prior_Peptic_Ulcer_GI_Bleed` =\> `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, que presentan un valor infinito (`Inf`) debido a que su confianza es del 100 %. Esto supone una limitación en nuestro conjunto de datos, ya que muchas reglas tienen esa misma confianza y, por tanto, esta medida no nos permite diferenciarlas.
+- **Conviction:** reglas como `RF_Prior_Peptic_Ulcer_GI_Bleed` => `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` presentan un valor infinito (`Inf`) al tener una confianza del 100 %. Esto supone una limitación en nuestro conjunto de datos, ya que muchas reglas tienen esa misma confianza y, por tanto, esta medida no nos permite diferenciarlas.
 
-Por ello, decidimos no filtrar las reglas utilizando únicamente una de estas medidas. Mientras que el lift nos permite destacar patrones minoritarios, el leverage favorece asociaciones con una mayor diferencia absoluta respecto a lo esperado bajo independencia. Ambas perspectivas nos resultan interesantes para nuestro problema.
+Por ello, decidimos no filtrar las reglas mediante una única medida, ya que el lift y el leverage aportan perspectivas complementarias.
 
-##### **Eliminación de reglas redundantes**
+##### Eliminación de reglas redundantes
 
-Como hemos observado anteriormente, muchas de las reglas obtenidas incorporan atributos adicionales en el antecedente sin mejorar la confianza de la regla.
-
-Para solucionar este problema, utilizaremos `is.redundant()`, que identifica aquellas reglas para las que existe otra más general con el mismo consecuente y una confianza igual o superior. De esta forma, buscamos quedarnos con reglas más sencillas sin eliminar innecesariamente asociaciones de interés.
+Para simplificar el conjunto de reglas, utilizaremos `is.redundant()`, que identifica aquellas reglas que incorporan atributos adicionales al antecedente sin mejorar la confianza respecto a otra regla más general con el mismo consecuente.
 
 ```{r}
 reglas_limpias <- reglas_refinadas |>
@@ -1077,7 +1060,7 @@ Tras eliminar las reglas redundantes, observamos los siguientes cambios:
 
 A diferencia de lo que ocurría al aumentar la confianza mínima, la eliminación de redundancias nos ha permitido reducir considerablemente el número de reglas sin perder la representación de ningún diagnóstico ni tratamiento.
 
-##### **Significación estadística**
+##### Significación estadística
 
 Una vez eliminadas las redundancias, vamos a comprobar si las asociaciones obtenidas son estadísticamente significativas mediante el test exacto de Fisher.
 
@@ -1102,8 +1085,6 @@ cat(
 ```
 
 Observamos que las 3.347 reglas son estadísticamente significativas incluso después de aplicar la corrección de Bonferroni, por lo que no es necesario eliminar ninguna regla adicional.
-
-Sin embargo, la significación estadística no implica necesariamente relevancia clínica. Además, estamos realizando el test sobre los mismos datos utilizados para extraer y seleccionar las reglas, por lo que estos resultados tienen un carácter exploratorio.
 
 ```{r}
 plot(
@@ -1163,7 +1144,7 @@ tibble(
   kable(caption = "Clasificación de las reglas clínicas")
 ```
 
-De las 3.347 reglas obtenidas tras el refinamiento, 1.453 corresponden a \*reglas de cribado diagnóstico **y 1.894 a** reglas de decisión terapéutica\*\*.
+De las 3.347 reglas obtenidas tras el refinamiento, 1.453 corresponden a **reglas de cribado diagnóstico** y 1.894 a **reglas de decisión terapéutica**.
 
 Esta separación nos permitirá analizar ambos tipos de asociaciones por separado y será útil posteriormente para construir nuestro sistema de recomendación.
 
@@ -1225,13 +1206,11 @@ reglas_rec |>
   inspect()
 ```
 
-En este caso, las diez reglas con mayor *lift* tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, todas ellas con una confianza del 100 % y un *lift* de 67,57.
+Las diez reglas con mayor *lift* tienen como consecuente `REC_Restrict_Fluids_Early_Vasopressors`, con una confianza del 100 % y un *lift* de 67,57.
 
-Destacan las combinaciones de atributos como `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` y `SYM_Orthopnea_Paroxysmal` con otros indicadores clínicos, como el lactato elevado o la alteración del estado mental.
+Destaca la combinación de `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`, con el mayor soporte (1,48 %), que abarca los 111 pacientes para los que se registró esta recomendación.
 
-Entre estas reglas destaca especialmente la combinación de `Lactate_mmol_L >= 2` y `LAB_NTproBNP_Elevated`, que presenta el mayor soporte de las diez reglas (1,48 %), abarcando los 111 pacientes para los que se registró esta recomendación terapéutica.
-
-Dado que al ordenar por *lift* únicamente obtenemos reglas relacionadas con una recomendación terapéutica minoritaria, inspeccionamos también las reglas con mayor *leverage* para observar asociaciones con una mayor presencia en nuestro conjunto de datos.
+Dado que todas las reglas anteriores apuntan al mismo tratamiento, las ordenamos también por *leverage* para explorar otras asociaciones.
 
 ```{r}
 reglas_rec |>
@@ -1240,15 +1219,13 @@ reglas_rec |>
   inspect()
 ```
 
-Al ordenar las reglas por *leverage*, encontramos otras recomendaciones terapéuticas que no aparecían entre las reglas ordenadas por *lift*:
+Al ordenar por *leverage*, encontramos otras recomendaciones terapéuticas más frecuentes:
 
--   **`REC_IV_Broad_Spectrum_Antibiotics`:** destaca su asociación con `LAB_CRP_Elevated`, con un soporte del 22,92 % y una confianza del 78,21 %. También encontramos otros atributos, como `SYM_Chills_Rigors` y `LAB_Procalcitonin_High`, que alcanzan una confianza del 100 % dentro de nuestro histórico.
+- **`REC_IV_Broad_Spectrum_Antibiotics`** se asocia con `LAB_CRP_Elevated` (soporte del 22,92 % y confianza del 78,21 %), mientras que `SYM_Chills_Rigors` y `LAB_Procalcitonin_High` alcanzan una confianza del 100 %.
 
--   **`REC_IV_Furosemide_Oxygen`:** destacan las combinaciones de `SYM_Dyspnea` con `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` o `SYM_Orthopnea_Paroxysmal`, todas ellas con un soporte del 16,97 % y una confianza del 100 %.
+- **`REC_IV_Furosemide_Oxygen`** se asocia con la combinación de `SYM_Dyspnea` y cualquiera de los atributos `LAB_NTproBNP_Elevated`, `SYM_Pulmonary_Crackles_Edema` o `SYM_Orthopnea_Paroxysmal`, con un soporte del 16,97 % y una confianza del 100 %.
 
-De esta forma, conseguimos complementar las asociaciones minoritarias obtenidas al ordenar por *lift* con otras que tienen una mayor presencia en nuestro conjunto de datos.
-
-Representamos también estas asociaciones mediante un grafo para visualizar los atributos relacionados con cada recomendación terapéutica.
+Representamos estas asociaciones mediante el siguiente grafo.
 
 ```{r}
 #| fig-width: 12
@@ -1562,13 +1539,9 @@ cat("Cierre del conjunto de atributos:\n\n")
 print(C_double_prime)
 ```
 
-Al calcular el cierre de estos dos atributos, obtenemos un concepto formal compuesto por 111 pacientes que comparten un total de 12 atributos.
+Al calcular el cierre, identificamos 111 pacientes que comparten 12 atributos, entre ellos `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`. La coexistencia de ambas patologías constituye un primer ejemplo de **fenotipo híbrido**.
 
-Lo más interesante es que entre estos atributos aparecen dos diagnósticos: `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`, junto con síntomas, alteraciones analíticas y recomendaciones terapéuticas relacionadas con ambas patologías.
-
-Mientras que en el apartado de reglas de asociación estudiamos una recomendación terapéutica concreta, mediante FCA hemos obtenido el conjunto completo de atributos que comparten estos pacientes.
-
-Nos encontramos, por tanto, ante un primer ejemplo de **fenotipo híbrido**, en el que coexisten dos patologías dentro de un mismo grupo de pacientes.
+Mientras que mediante las reglas de asociación identificamos una recomendación terapéutica concreta, FCA nos permite recuperar todos los atributos compartidos por estos pacientes.
 
 #### 1.3.2 Estudio de escalabilidad y tratabilidad computacional
 
@@ -1578,9 +1551,7 @@ Por ello, vamos a estudiar distintas estrategias de reducción y restricción de
 
 ##### Clarificación del contexto formal
 
-Comenzamos aplicando la clarificación del contexto, que consiste en agrupar aquellos objetos que presentan exactamente los mismos atributos y aquellos atributos que presentan exactamente la misma extensión.
-
-Esta operación permite reducir las dimensiones del contexto conservando la estructura del retículo de conceptos.
+Comenzamos aplicando la **clarificación**, que agrupa los objetos con idénticos atributos y los atributos con idéntica extensión, reduciendo las dimensiones del contexto sin alterar la estructura del retículo.
 
 ```{r}
 
@@ -1641,15 +1612,9 @@ cat("Número de clases de atributos equivalentes:",
 print(atributos_equivalentes)
 ```
 
-En cuanto a los atributos, encontramos **10 clases de equivalencia** que agrupan **30 atributos originales**, lo que explica la reducción de 92 a 72 atributos.
+Encontramos **10 clases de equivalencia** que agrupan **30 atributos originales**, lo que explica la reducción de 92 a 72 atributos.
 
-Estos resultados nos permiten entender por qué algunas de las reglas de asociación obtenidas anteriormente tenían una confianza del 100 %.
-
-Por ejemplo, en la novena clase observamos que todos los pacientes que presentan `SYM_Sudden_Hemiparesis` también presentan `LAB_Brain_CT_Ischemic_Sign` y `DX_Acute_Ischemic_Stroke`, y viceversa. Es decir, los tres atributos aparecen siempre juntos en nuestro conjunto de datos.
-
-Lo mismo ocurre en la octava clase con `DX_Diabetic_Ketoacidosis` y los otros cuatro atributos asociados. Siempre que aparece uno de ellos, aparecen también los otros cuatro.
-
-Por tanto, podemos agrupar estos atributos en una **única clase de equivalencia**, ya que identifican exactamente al mismo conjunto de pacientes.
+Por ejemplo, en la novena clase, `SYM_Sudden_Hemiparesis`, `LAB_Brain_CT_Ischemic_Sign` y `DX_Acute_Ischemic_Stroke` aparecen siempre juntos en nuestro histórico. Esto explica por qué algunas de las reglas de asociación obtenidas anteriormente presentaban una confianza del 100 %.
 
 ##### Reducción matemática del contexto formal
 
@@ -1780,9 +1745,7 @@ Sin embargo, esto introduce una **dificultad adicional**, ya que tendríamos que
 
 ##### Comparación del coste computacional
 
-Una vez estudiadas las dimensiones de los distintos contextos y la conservación de la información clínica, vamos a comprobar si la clarificación y la reducción permiten mejorar los tiempos de extracción de conceptos formales e implicaciones.
-
-Para ello, utilizaremos `system.time()` para medir el tiempo de ejecución de cada operación. Además, utilizamos `save_concepts = FALSE` durante la extracción de implicaciones para evitar calcular nuevamente los conceptos formales y poder medir el coste computacional de ambas operaciones por separado.
+Comparamos los tiempos de extracción de conceptos e implicaciones de los tres contextos mediante `system.time()`. Utilizamos `save_concepts = FALSE` durante la extracción de implicaciones para evitar almacenar nuevamente los conceptos y medir ambas operaciones por separado.
 
 **Contexto original**
 
@@ -1886,18 +1849,11 @@ comparativa_coste |>
   )
 ```
 
-En primer lugar, comprobamos experimentalmente que tanto la clarificación como la reducción matemática conservan el **número de conceptos formales**, obteniendo exactamente 77.169 conceptos en los tres contextos, tal y como establece la teoría.
+Los tres contextos conservan los **77.169 conceptos formales**, con tiempos de extracción inferiores a 0,15 segundos.
 
-En cuanto al **tiempo de extracción de conceptos**, apenas encontramos diferencias entre los tres contextos, siendo inferior a 0,15 segundos en todos ellos.
+Las principales diferencias aparecen en la extracción de implicaciones, donde la clarificación reduce el tiempo de ejecución un **45,09 %** y la reducción un **57,10 %** respecto al contexto original. El número de implicaciones también disminuye ligeramente, de 7.196 a 7.164.
 
-Sin embargo, sí observamos diferencias en la **extracción de implicaciones**:
-
--   La **clarificación** reduce el tiempo de ejecución de 6,41 a 3,52 segundos (45,09 %).
--   La **reducción** disminuye este tiempo hasta los 2,75 segundos (57,10 % respecto al contexto original).
-
-También observamos una ligera disminución en el número de implicaciones, pasando de 7.196 en el contexto original a 7.164 en el reducido, debido a la agrupación y eliminación de atributos.
-
-Aunque el contexto reducido presenta el menor tiempo de extracción de implicaciones, la diferencia respecto al contexto clarificado es de únicamente 0,77 segundos. Teniendo en cuenta esta pequeña diferencia y las dificultades adicionales de interpretación clínica que introduce la reducción, consideramos preferible trabajar con el **contexto clarificado**.
+Dado que el contexto reducido únicamente mejora en 0,77 segundos el tiempo del clarificado y dificulta la interpretación clínica, optamos por trabajar con el **contexto clarificado**.
 
 ##### Restricción mediante subcontextos clínicos
 
@@ -1984,16 +1940,11 @@ comparativa_final |>
   )
 ```
 
-A diferencia de la clarificación y la reducción matemática, la **selección de subcontextos** modifica considerablemente el número de conceptos formales e implicaciones:
+La **selección de subcontextos** reduce considerablemente el número de conceptos, pasando de 77.169 a 22 al conservar únicamente los diagnósticos y a 39 al incluir también las recomendaciones terapéuticas.
 
--   Al trabajar únicamente con los diagnósticos, pasamos de 77.169 a 22 conceptos y de 7.196 a 42 implicaciones.
--   Al incorporar también las recomendaciones terapéuticas, obtenemos 39 conceptos y 66 implicaciones.
+Esto facilita la representación e interpretación de los retículos, manteniendo los 7.500 pacientes originales, aunque prescindiendo de síntomas, factores de riesgo y resultados analíticos.
 
-Además, los tiempos de ejecución son prácticamente despreciables en ambos subcontextos. Esta estrategia nos permite obtener retículos mucho más fáciles de representar e interpretar, manteniendo los 7.500 pacientes originales, aunque prescindiendo de otros atributos clínicos como los síntomas, factores de riesgo y resultados analíticos.
-
-Para comprobar que la restricción del contexto permite conservar fenotipos clínicos relevantes, recuperamos el perfil híbrido identificado anteriormente, formado por `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`.
-
-Calculamos su extensión y su cierre en los dos subcontextos.
+Para comprobar si conservamos el fenotipo híbrido identificado anteriormente, calculamos la extensión y el cierre de `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure` en ambos subcontextos.
 
 ```{r}
 D <- Set$new(attributes = fc_dx$attributes)
@@ -2047,9 +1998,7 @@ Por ello, utilizaremos los distintos contextos en función de nuestro objetivo:
 
 -   **Subcontexto de diagnósticos y recomendaciones (`fc_dx_rec`):** lo utilizaremos principalmente para representar el retículo e identificar e interpretar fenotipos puros e híbridos, incluyendo los tratamientos que comparten estos pacientes.
 
-Es importante destacar que los subcontextos no sustituyen al contexto completo. Por ejemplo, al trabajar únicamente con diagnósticos y tratamientos, no podemos descubrir implicaciones que relacionen síntomas con diagnósticos, ya que hemos excluido estos atributos.
-
-La idea es utilizar estos subcontextos para identificar los **fenotipos clínicos** de forma más sencilla y, posteriormente, recurrir al contexto original si queremos conocer con mayor detalle los síntomas, factores de riesgo y resultados analíticos que comparten esos pacientes.
+Utilizaremos los subcontextos para identificar y visualizar los **fenotipos clínicos**, recurriendo posteriormente al contexto original para estudiar los síntomas, factores de riesgo y resultados analíticos compartidos, así como las implicaciones que involucren estos atributos.
 
 #### 1.3.3 Extracción de conceptos formales e implicaciones
 
@@ -2129,17 +2078,9 @@ ggplot(datos_conceptos, aes(x = Atributos, y = Objetos)) +
   theme_minimal()
 ```
 
-La gráfica ilustra la propiedad de antimonotonía de los operadores de derivación de Galois estudiada en clase: al añadir atributos a un conjunto, su extensión disminuye o se mantiene, y viceversa.
-
-También podemos identificar los dos conceptos extremos del retículo, el supremo en la parte superior izquierda y el ínfimo en la parte inferior derecha.
-
-Dado el elevado número de conceptos obtenidos, posteriormente centraremos nuestro análisis en aquellos que tengan un mayor interés clínico, especialmente los relacionados con fenotipos puros e híbridos.
+Al añadir atributos, la extensión disminuye o se mantiene, y viceversa. También podemos identificar el supremo en la esquina superior izquierda y el ínfimo en la inferior derecha.
 
 ##### Base canónica de implicaciones de Duquenne-Guigues
-
-A diferencia de las reglas de asociación, las implicaciones obtenidas mediante FCA representan relaciones que se cumplen de forma exacta dentro del contexto formal.
-
-La base canónica de Duquenne-Guigues constituye un conjunto mínimo y completo de implicaciones a partir del cual podemos deducir todas las implicaciones válidas del contexto.
 
 Comenzamos inspeccionando las cinco primeras implicaciones obtenidas.
 
@@ -2209,7 +2150,7 @@ Por tanto, mediante esta simplificación conseguimos implicaciones más fáciles
 
 **Relación entre las implicaciones y las reglas de asociación**
 
-Convertimos la base de implicaciones simplificada al formato de `arules`, lo que nos permitirá analizar estas relaciones mediante las medidas de interés estudiadas en el apartado anterior.
+Convertimos la base de implicaciones simplificada al formato de `arules`.
 
 ```{r}
 implicaciones_arules <- fc_clarificado$implications$to_arules()
@@ -2223,7 +2164,9 @@ quality(implicaciones_core) <- quality(implicaciones_arules)[,
 summary(implicaciones_core)
 ```
 
-De las 7.172 implicaciones obtenidas, 6.926 (96,57 %) presentan una confianza del 100 %, mientras que las 246 restantes (3,43 %) tienen soporte nulo y, por tanto, su confianza no está definida. Estas últimas son matemáticamente válidas, pero sus antecedentes corresponden a combinaciones de atributos que no aparecen en ningún paciente de nuestro histórico, por lo que no las utilizaremos directamente para recomendar tratamientos. También destaca el bajo soporte de gran parte de las implicaciones, con una mediana del 0,09 %, equivalente a únicamente 4 objetos del contexto clarificado.
+De las 7.172 implicaciones, 6.926 (96,57 %) presentan una confianza del 100 %. Las 246 restantes tienen soporte nulo, por lo que su confianza no está definida y las descartamos para el recomendador.
+
+También destaca el bajo soporte de las implicaciones, con una mediana del 0,09 %, equivalente a solo 4 objetos del contexto clarificado.
 
 ```{r}
 implicaciones_core |>
@@ -2268,31 +2211,23 @@ A continuación, incorporamos las recomendaciones terapéuticas mediante el subc
 fc_dx_rec$concepts$plot(mode = "attributes")
 ```
 
-Al incorporar las recomendaciones terapéuticas al retículo, podemos observar cómo pacientes con un mismo diagnóstico pueden pertenecer a conceptos diferentes en función del tratamiento registrado.
+Al incorporar los tratamientos, observamos que un mismo diagnóstico puede dar lugar a distintas recomendaciones terapéuticas, como ocurre con `DX_Pulmonary_Embolism` y el conflicto de la anticoagulación estudiado anteriormente.
 
-Por ejemplo, para `DX_Pulmonary_Embolism` encontramos dos ramas relacionadas con la administración y la restricción de la anticoagulación, recuperando uno de los **conflictos clínicos** estudiados en el apartado de reglas de asociación.
+Para facilitar la interpretación del retículo, extraeremos **subretículos** que nos permitan estudiar dos tipos de fenotipos:
 
-Sin embargo, la incorporación de los tratamientos también aumenta la **complejidad visual** del retículo, por lo que resulta conveniente extraer **subretículos** para estudiar determinados perfiles clínicos de forma más aislada.
+- **Fenotipos puros:** pacientes con una única patología registrada.
+- **Fenotipos híbridos:** pacientes con varias patologías simultáneas (comorbilidades).
 
-A partir de los retículos anteriores, vamos a identificar e interpretar dos tipos de fenotipos clínicos:
-
--   **Fenotipos puros:** pacientes que presentan una única patología registrada.
--   **Fenotipos híbridos:** pacientes que presentan simultáneamente varias patologías (comorbilidades).
-
-Para facilitar su estudio, extraeremos distintos subretículos. La selección de estos se realizará a partir de los resultados obtenidos en las reglas de asociación y de las relaciones observadas en los retículos anteriores.
+Seleccionaremos los subretículos a partir de las asociaciones y relaciones identificadas anteriormente.
 
 ##### Identificación e interpretación de fenotipos puros
 
-Comenzamos estudiando `DX_Pulmonary_Embolism`, ya que durante el análisis de las reglas de asociación encontramos dos recomendaciones terapéuticas diferentes para esta patología:
+Comenzamos con `DX_Pulmonary_Embolism`, para el que identificamos dos recomendaciones terapéuticas en las reglas de asociación:
 
--   `REC_CT_Angiogram_Anticoagulation`, con una confianza del 86,71 % cuando partíamos de los atributos `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest_Pain`.
--   `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, cuya confianza aumentaba al 100 % al incorporar `SYM_Active_GI_Bleeding_Melena` al antecedente.
+- `REC_CT_Angiogram_Anticoagulation`, con una confianza del 86,71 % al combinar `LAB_D_Dimer_Positive` y `SYM_Pleuritic_Chest_Pain`.
+- `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, con una confianza del 100 % al añadir `SYM_Active_GI_Bleeding_Melena` al antecedente.
 
-Hemos elegido comenzar por este caso porque nos permite estudiar cómo pacientes con una misma patología pueden presentar necesidades terapéuticas diferentes en función de sus características clínicas.
-
-Mientras que con las reglas de asociación estudiamos cómo cambiaba la confianza de ambas recomendaciones, ahora queremos observar cómo se organizan estos grupos de pacientes dentro del retículo de conceptos y comprobar si estamos ante un fenotipo puro.
-
-Para ello, extraemos el subretículo generado por este diagnóstico y las dos recomendaciones terapéuticas.
+Extraemos el subretículo generado por este diagnóstico y ambas recomendaciones para estudiar cómo se organizan estos pacientes y comprobar si estamos ante un **fenotipo puro**.
 
 ```{r}
 c_embolia <- fc_dx_rec$att_concept(
@@ -2324,11 +2259,9 @@ cat("Número de conceptos del subretículo:",
 sub_embolia$plot(mode = "attributes")
 ```
 
-En el subretículo podemos distinguir dos conceptos más específicos a partir de `DX_Pulmonary_Embolism`, diferenciados por sus recomendaciones terapéuticas: `REC_CT_Angiogram_Anticoagulation` y `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+En el subretículo distinguimos dos conceptos más específicos a partir de `DX_Pulmonary_Embolism`, diferenciados por sus recomendaciones terapéuticas.
 
-Esto nos permite visualizar desde la perspectiva de FCA el conflicto clínico que habíamos estudiado anteriormente mediante las reglas de asociación.
-
-Para comprobar si estamos ante un **fenotipo puro**, recuperamos los pacientes que presentan `DX_Pulmonary_Embolism` del contexto original y analizamos cuántos diagnósticos (DX) presenta cada uno de ellos.
+Para comprobar si estamos ante un **fenotipo puro**, analizamos cuántos diagnósticos presenta cada uno de estos pacientes en el contexto original.
 
 ```{r}
 pacientes_embolia <- mat_final[
@@ -2381,28 +2314,21 @@ cat("Número de pacientes:", sum(H_prime$get_vector()), "\n\n")
 print(H_double_prime)
 ```
 
-Observamos que ambos perfiles comparten el mismo diagnóstico y varios rasgos clínicos, como `SpO2_pct <= 91`, `SYM_Dyspnea`, `SYM_Pleuritic_Chest_Pain` y `LAB_D_Dimer_Positive`.
+Ambos perfiles comparten el mismo diagnóstico y varios rasgos clínicos. Sin embargo, los 80 pacientes con `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` presentan dos atributos comunes adicionales, `SYM_Active_GI_Bleeding_Melena` y `LAB_Severe_Thrombocytopenia`, relacionados con el riesgo hemorrágico.
 
-Sin embargo, en el grupo de 80 pacientes para los que se recomienda `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aparecen dos atributos adicionales en su intención:
-
--   `SYM_Active_GI_Bleeding_Melena`.
--   `LAB_Severe_Thrombocytopenia`.
-
-Ambos atributos están relacionados con el riesgo hemorrágico, lo que ayuda a interpretar las diferencias entre las recomendaciones terapéuticas registradas en nuestro histórico.
-
-Por tanto, hemos identificado un **fenotipo puro con dos variantes terapéuticas**, demostrando que pacientes con un **mismo diagnóstico** pueden presentar diferentes necesidades terapéuticas en función de sus características clínicas.
+Identificamos así un **fenotipo puro con dos variantes terapéuticas**, en función de las características clínicas de los pacientes.
 
 ##### Identificación e interpretación de fenotipos híbridos
 
 A diferencia de los fenotipos puros, en este caso buscamos grupos de pacientes que presentan simultáneamente varias patologías.
 
-**Caso 1: `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`**
+**Caso 1. `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`**
 
-Hemos elegido comenzar por este fenotipo híbrido porque ya encontramos una relación interesante durante el estudio de los conflictos clínicos del apartado 1.2.4. Al incorporar `SYM_Pulmonary_Crackles_Edema` al antecedente, la confianza de `REC_ICU_Norepinephrine_Fluids` disminuía del 83,48 % al 0 %, mientras que la de `REC_Restrict_Fluids_Early_Vasopressors` aumentaba del 16,52 % al 100 %.
+En el apartado 1.2.4 observamos que, al incorporar `SYM_Pulmonary_Crackles_Edema`, la confianza de `REC_ICU_Norepinephrine_Fluids` disminuía del 83,48 % al 0 %, mientras que la de `REC_Restrict_Fluids_Early_Vasopressors` aumentaba del 16,52 % al 100 %.
 
 Además, en el apartado 1.3.1, mediante los operadores de Galois, identificamos un grupo de 111 pacientes que presentaban simultáneamente `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`.
 
-Por ello, resulta interesante estudiar cómo se organizan ambas patologías dentro del retículo de conceptos y comparar las recomendaciones terapéuticas registradas cuando aparecen por separado y cuando coexisten.
+Extraemos el subretículo para comparar las recomendaciones terapéuticas cuando estas patologías aparecen por separado y cuando coexisten.
 
 ```{r}
 c_shock <- fc_dx_rec$att_concept(
@@ -2444,11 +2370,9 @@ cat("Número de conceptos del subretículo:",
 sub_shock_insuficiencia$plot(mode = "attributes")
 ```
 
-En el subretículo podemos observar cómo los conceptos asociados a `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure` convergen en un concepto más específico que contiene ambos diagnósticos.Este concepto representa un **fenotipo híbrido**, ya que combina dos patologías en un mismo grupo de pacientes.
+Ambos diagnósticos convergen en un **fenotipo híbrido** que presenta una recomendación terapéutica específica, `REC_Restrict_Fluids_Early_Vasopressors`, manteniendo también `REC_IV_Broad_Spectrum_Antibiotics`.
 
-Además, observamos que este fenotipo no se limita a combinar las recomendaciones terapéuticas de ambas patologías, sino que presenta una recomendación diferente: `REC_Restrict_Fluids_Early_Vasopressors`, manteniendo también `REC_IV_Broad_Spectrum_Antibiotics`.
-
-Para profundizar en la interpretación clínica de este fenotipo híbrido, calculamos el cierre de ambos diagnósticos sobre el contexto original. De esta forma, podemos recuperar los síntomas, factores de riesgo y resultados analíticos que comparten estos pacientes y que no aparecen representados en el subretículo.
+Calculamos el cierre de ambos diagnósticos en el contexto original para recuperar los rasgos clínicos compartidos por estos pacientes.
 
 ```{r}
 I <- Set$new(attributes = fc_final$attributes)
@@ -2527,23 +2451,19 @@ cat("Número de pacientes:", sum(J_prime$get_vector()), "\n\n")
 print(J_double_prime)
 ```
 
-Comprobamos que los 475 pacientes con `DX_Cardiorenal_Syndrome` presentan también `DX_Acute_Kidney_Injury` y `DX_Decompensated_Heart_Failure`, confirmando que estamos ante un **fenotipo híbrido**.
+El cierre de `DX_Cardiorenal_Syndrome` muestra que los 475 pacientes presentan también `DX_Acute_Kidney_Injury` y `DX_Decompensated_Heart_Failure`, confirmando que estamos ante un **fenotipo híbrido**.
 
-Entre las características clínicas compartidas encontramos atributos relacionados con **problemas renales**, como `Creatinine_mg_dL >= 1.5` y `SYM_Oliguria_Anuria`, y otros relacionados con **problemas cardíacos**, como `SYM_Pulmonary_Crackles_Edema`, `SYM_Bilateral_Leg_Edema` y `LAB_NTproBNP_Elevated`.
+Comparten rasgos renales, como `Creatinine_mg_dL >= 1.5` y `SYM_Oliguria_Anuria`, y cardíacos, como `SYM_Bilateral_Leg_Edema` y `LAB_NTproBNP_Elevated`.
 
-A diferencia del fenotipo híbrido anterior, en el que aparecía una recomendación terapéutica específica, en este caso observamos una combinación de recomendaciones dirigidas a tratar ambas alteraciones: `REC_Nephrology_Dialysis_Assessment` y `REC_IV_Furosemide_Oxygen`.
+En este caso encontramos una combinación de recomendaciones dirigidas a ambas patologías, `REC_Nephrology_Dialysis_Assessment` y `REC_IV_Furosemide_Oxygen`.
 
-Además, resulta interesante que, partiendo de un único diagnóstico, hayamos podido recuperar las otras dos patologías mediante el cálculo de su cierre.
+En definitiva, mediante FCA hemos identificado e interpretado tres situaciones diferentes:
 
-En definitiva, mediante FCA hemos podido identificar e interpretar tanto **fenotipos puros como híbridos**, observando tres situaciones diferentes:
+- **Fenotipo puro con distintas recomendaciones:** embolia pulmonar.
+- **Fenotipo híbrido con una recomendación específica:** shock séptico e insuficiencia cardíaca.
+- **Fenotipo híbrido con recomendaciones combinadas:** síndrome cardiorrenal.
 
--   Una misma patología con diferentes recomendaciones terapéuticas (embolia pulmonar).
--   La coexistencia de patologías asociada a una recomendación terapéutica específica (shock séptico e insuficiencia cardíaca).
--   La coexistencia de patologías asociada a una combinación de recomendaciones terapéuticas (síndrome cardiorrenal).
-
-La utilización de subretículos nos ha permitido identificar estos perfiles de forma más sencilla, mientras que el cálculo de los cierres sobre el contexto original nos ha permitido recuperar sus características clínicas sin perder información.
-
-Estos patrones nos resultarán de utilidad para el posterior desarrollo del sistema de recomendación.
+Estos patrones nos servirán de referencia para el desarrollo del sistema de recomendación.
 
 ### 1.4 Sistema de recomendación incremental
 
@@ -2799,17 +2719,13 @@ tabla_v1 |>
   theme(legend.position = "bottom")
 ```
 
-Aunque podríamos esperar que, al aumentar el número de atributos exigidos, disminuyese el número de pacientes compatibles, observamos que también influye la combinación concreta de dichos atributos.
+El número de pacientes compatibles depende tanto de la cantidad de atributos activos como de su combinación. Por ejemplo, `TRIAGE_07` y `TRIAGE_15` no encuentran coincidencias, pese a presentar 21 y 4 atributos, respectivamente.
 
-Por ejemplo, `TRIAGE_07` presenta 21 atributos activos y no encuentra ninguna coincidencia, mientras que `TRIAGE_15` obtiene el mismo resultado con únicamente 4 atributos.
+Además, `TRIAGE_13` encuentra 125 pacientes compatibles sin obtener ninguna recomendación, mientras que `TRIAGE_09` obtiene diagnóstico y tratamiento con únicamente 2 coincidencias.
 
-También resulta interesante comparar `TRIAGE_13` y `TRIAGE_09`. Mientras que el primero encuentra 125 pacientes compatibles sin conseguir realizar ninguna recomendación, el segundo obtiene tanto un diagnóstico como un tratamiento a partir de únicamente 2 pacientes.
+La **principal limitación** de la V1 es que devuelve la misma respuesta vacía ante situaciones muy diferentes, como información incompleta, comorbilidades o posibles anomalías.
 
-Estos resultados ponen de manifiesto la necesidad de tener en cuenta tanto la especificidad del perfil observado como el respaldo que tiene cada recomendación dentro del histórico.
-
-En resumen, nuestra primera versión trata de la misma forma situaciones muy diferentes. Tanto un paciente con información incompleta como uno con una posible comorbilidad o un registro anómalo reciben la misma respuesta vacía.
-
-Por ello, en la segunda versión incorporaremos las **reglas de asociación** para aprovechar coincidencias parciales, manteniendo la inferencia exacta mediante FCA e introduciendo mecanismos para detectar posibles contraindicaciones, anomalías y situaciones de incertidumbre.
+Por ello, en la V2 combinaremos **FCA y reglas de asociación** para aprovechar coincidencias parciales e incorporaremos mecanismos de detección de contraindicaciones, anomalías y control de la incertidumbre.
 
 #### 1.4.2 Recomendador híbrido (V2)
 
@@ -2973,22 +2889,15 @@ perfiles_dx <- setNames(
 perfiles_dx
 ```
 
-Observamos que existen diferencias en el número de atributos que caracterizan a cada diagnóstico dentro de nuestro histórico.
+Mientras que los pacientes con `DX_Acute_Kidney_Injury` únicamente comparten `SYM_Oliguria_Anuria` entre los síntomas y pruebas analizados, aquellos con `DX_Cardiorenal_Syndrome` comparten seis atributos.
 
-Por ejemplo, todos los pacientes con `DX_Acute_Kidney_Injury` comparten únicamente `SYM_Oliguria_Anuria` entre los síntomas y pruebas analizados, mientras que los pacientes con `DX_Cardiorenal_Syndrome` comparten seis atributos.
-
-También resulta interesante comprobar cómo este último perfil reúne atributos que encontramos tanto en `DX_Acute_Kidney_Injury` como en `DX_Decompensated_Heart_Failure`, recuperando nuevamente el fenotipo híbrido estudiado en el apartado de FCA.
-
-Para cuantificar hasta qué punto un diagnóstico candidato encaja con la información disponible del paciente, proponemos la siguiente medida de compatibilidad:
+Para medir qué proporción del perfil de cada diagnóstico está presente en el paciente, definimos la **compatibilidad** como:
 
 $$
-\text{Compatibilidad}(P,D)=
-\frac{|A_P \cap A_D|}{|A_D|}
+Compatibilidad(P,D) = \frac{|P \cap A_D|}{|A_D|}
 $$
 
-Donde $A_P$ representa los atributos activos del paciente y $A_D$ los síntomas y pruebas que comparten todos los episodios históricos del diagnóstico candidato.
-
-De esta forma, obtenemos la proporción del perfil del diagnóstico que está presente en el paciente.
+Donde $A_P$ representa los atributos activos del paciente y $A_D$ los síntomas y pruebas compartidos por todos los pacientes del histórico con el diagnóstico candidato.
 
 ```{r}
 calcular_compatibilidad <- function(paciente, diagnosticos) {
@@ -3030,19 +2939,11 @@ calcular_compatibilidad(
   )
 ```
 
-Mientras que anteriormente teníamos seis diagnósticos respaldados por reglas con una confianza del 100 %, mediante la compatibilidad conseguimos establecer diferencias entre ellos.
+De los seis diagnósticos respaldados por reglas con una confianza del 100 %, únicamente `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock` presentan una **compatibilidad del 100 %**, coincidiendo con el fenotipo híbrido estudiado en el apartado 1.3.
 
-Únicamente `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock` presentan una compatibilidad del 100 %, coincidiendo precisamente con el fenotipo híbrido que estudiamos en el apartado 1.3.
+En cambio, `DX_Cardiorenal_Syndrome` alcanza un 66,67 %, al faltar `SYM_Oliguria_Anuria` y `SYM_Bilateral_Leg_Edema`, mientras que `DX_Acute_Kidney_Injury` presenta una compatibilidad del 0 %.
 
-También resulta interesante el caso de `DX_Cardiorenal_Syndrome`, que alcanza una compatibilidad del 66,67 %. Esto se debe a que comparte varios atributos con la insuficiencia cardíaca, aunque el paciente no presenta `SYM_Oliguria_Anuria` ni `SYM_Bilateral_Leg_Edema`.
-
-Por otro lado, `DX_Acute_Kidney_Injury` presenta una compatibilidad del 0 %, a pesar de estar respaldado por reglas con una confianza del 100 %.
-
-Mediante esta medida hemos conseguido diferenciar entre diagnósticos que anteriormente resultaban indistinguibles si únicamente atendíamos a la confianza de las reglas.
-
-Antes de establecer un criterio de selección definitivo, vamos a comprobar cómo se comporta nuestra medida de compatibilidad en otros pacientes para los que FCA tampoco consiguió proporcionar una respuesta.
-
-Para ello, recuperamos todos los diagnósticos candidatos junto con la confianza máxima de las reglas que respaldan cada uno de ellos.
+Antes de establecer un criterio de selección definitivo, analizamos otros pacientes sin respuesta de FCA, comparando la compatibilidad de cada diagnóstico candidato con la confianza máxima de las reglas que lo respaldan.
 
 ```{r}
 evaluar_diagnosticos <- function(paciente) {
@@ -3150,20 +3051,15 @@ tabla_seleccion |>
   )
 ```
 
-Tras aplicar ambos filtros, el sistema genera diagnósticos candidatos para **14 de los 15 pacientes**, frente a los 8 obtenidos utilizando únicamente FCA, conservando además todos los diagnósticos de la primera versión.
+Tras aplicar ambos filtros, obtenemos diagnósticos candidatos para **14 de los 15 pacientes**, frente a los 8 de la V1, conservando todos los diagnósticos anteriores.
 
-No obstante, el análisis revela algunos aspectos susceptibles de mejora:
+Sin embargo, seguimos encontrando algunas limitaciones:
 
--   **`TRIAGE_07`:** se siguen proponiendo cuatro diagnósticos diferentes, a pesar de que solo dos de ellos alcanzan una compatibilidad del 100 %.
--   **`TRIAGE_14` y `TRIAGE_15`:** el sistema emite propuestas pese a las posibles anomalías detectadas en el análisis de la V1. Al permitir coincidencias parciales, es posible activar reglas aplicables incluso cuando el perfil global del paciente resulta sospechoso.
+- `TRIAGE_07` recibe cuatro diagnósticos, aunque solo dos alcanzan una compatibilidad del 100 %.
+- `TRIAGE_14` y `TRIAGE_15` reciben propuestas pese a las posibles anomalías detectadas anteriormente.
+- `TRIAGE_13` permanece sin diagnóstico debido a la escasa evidencia disponible.
 
-Por último, **`TRIAGE_13`** permanece sin diagnóstico asignado, un comportamiento razonable dada la escasa información disponible para diferenciar su perfil del resto de pacientes del histórico.
-
-Al revisar los perfiles obtenidos mediante FCA, observamos que algunos diagnósticos pueden alcanzar una compatibilidad elevada gracias a los atributos que comparten con otras patologías.
-
-Por ejemplo, `TRIAGE_07` alcanza una compatibilidad del 66,67 % con `DX_Cardiorenal_Syndrome`, aunque no presenta `SYM_Oliguria_Anuria` ni `SYM_Bilateral_Leg_Edema`.
-
-Por ello, vamos a introducir una condición adicional, exigiendo que estén presentes todos los síntomas (`SYM_`) comunes del diagnóstico, pero permitiendo que falten determinadas pruebas de laboratorio (`LAB_`).
+Dado que algunos diagnósticos alcanzan una compatibilidad elevada por compartir atributos con otras patologías, exigiremos que estén presentes **todos los síntomas comunes (`SYM_`)** del diagnóstico, permitiendo que falten determinadas pruebas de laboratorio (`LAB_`).
 
 ```{r}
 seleccionar_diagnosticos <- function(
@@ -3213,13 +3109,9 @@ tabla_seleccion |>
   )
 ```
 
-Observamos que la nueva condición únicamente modifica los resultados de tres pacientes, manteniendo las propuestas de los doce restantes.
+El nuevo filtro modifica únicamente tres casos. En `TRIAGE_07` recuperamos el fenotipo híbrido formado por `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock`. Por su parte, `TRIAGE_14` deja de recibir diagnósticos, mientras que `TRIAGE_15` mantiene `DX_Acute_Ischemic_Stroke`.
 
-En `TRIAGE_07` conseguimos reducir los cuatro diagnósticos iniciales a `DX_Decompensated_Heart_Failure` y `DX_Septic_Shock`, recuperando precisamente el fenotipo híbrido estudiado en FCA.
-
-En cuanto a los posibles registros anómalos, `TRIAGE_14` deja de recibir recomendaciones, mientras que `TRIAGE_15` continúa recibiendo el diagnóstico `DX_Acute_Ischemic_Stroke`.
-
-Aunque hemos conseguido **reducir el exceso de diagnósticos**, seguimos sin distinguir explícitamente entre un paciente con información insuficiente y uno que presenta una combinación de atributos potencialmente anómala.
+Aunque hemos reducido el exceso de diagnósticos, todavía necesitamos distinguir entre **información insuficiente y posibles anomalías**.
 
 **Detección de perfiles anómalos**
 
@@ -3287,7 +3179,7 @@ tabla_anomalias |>
   )
 ```
 
-El análisis muestra un contraste evidente entre los cuatro casos evaluados. Mientras que en **`TRIAGE_03`** y **`TRIAGE_12`** encontramos **509** y **154** episodios históricos con coexistencia simultánea de los diagnósticos inferidos —lo que confirma su compatibilidad en los datos—, en **`TRIAGE_14`** y **`TRIAGE_15`** los atributos implican por separado cuatro diagnósticos cuya combinación no se da en ninguno de los **7.500** episodios del histórico.
+En `TRIAGE_03` y `TRIAGE_12`, los diagnósticos inferidos coexisten en 509 y 154 episodios históricos, respectivamente. Sin embargo, en `TRIAGE_14` y `TRIAGE_15` se infieren individualmente cuatro diagnósticos cuya combinación no aparece en ninguno de los 7.500 episodios, lo que sugiere una **posible anomalía**.
 
 ::: {.callout-important appearance="simple"}
 ### Criterio de detección de anomalías
@@ -3338,11 +3230,9 @@ comprobar_anomalia(mat_triage["TRIAGE_15", ])$anomalia
 
 **Selección de recomendaciones terapéuticas**
 
-Una vez establecido el criterio de selección de diagnósticos, vamos a estudiar cómo seleccionar las **recomendaciones terapéuticas**.
-
 Como observamos anteriormente en `TRIAGE_07`, las reglas de asociación pueden proponer tratamientos relacionados con patologías que posteriormente hemos descartado. Por ejemplo, encontramos `REC_Nephrology_Dialysis_Assessment`, aunque finalmente descartamos `DX_Acute_Kidney_Injury`.
 
-Para evitar estas situaciones, vamos a utilizar nuevamente FCA. En esta ocasión calcularemos el cierre de cada recomendación terapéutica para comprobar qué diagnósticos comparten todos los pacientes que presentan dicha recomendación.
+Para evitar estas situaciones, calculamos mediante **FCA** el cierre de cada recomendación terapéutica, identificando los diagnósticos compartidos por todos los pacientes que la presentan.
 
 ```{r}
 obtener_dx_tratamiento <- function(rec) {
@@ -3374,20 +3264,16 @@ dx_por_tratamiento <- setNames(
 dx_por_tratamiento
 ```
 
-Observamos que, de las 13 recomendaciones terapéuticas, 10 presentan un único diagnóstico común. Por ejemplo, todos los pacientes que presentan `REC_Nephrology_Dialysis_Assessment` tienen también `DX_Acute_Kidney_Injury`.
+De las 13 recomendaciones terapéuticas, 10 presentan un único diagnóstico común. Por su parte, `REC_Restrict_Fluids_Early_Vasopressors` requiere la presencia simultánea de `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure` en nuestro histórico.
 
-Destaca especialmente el caso de `REC_Restrict_Fluids_Early_Vasopressors`, cuyo cierre contiene simultáneamente `DX_Septic_Shock` y `DX_Decompensated_Heart_Failure`, recuperando nuevamente el fenotipo híbrido estudiado en FCA.
+Estas relaciones nos permitirán descartar tratamientos incompatibles con los diagnósticos seleccionados.
 
-Estas relaciones nos permitirán descartar aquellas recomendaciones cuyos diagnósticos asociados no se encuentren entre los seleccionados previamente por nuestro recomendador.
+Sin embargo, encontramos dos recomendaciones sin un diagnóstico común:
 
-Sin embargo, encontramos dos recomendaciones para las que no existe ningún diagnóstico común:
+- `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
+- `REC_IV_Broad_Spectrum_Antibiotics`.
 
--   `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`.
--   `REC_IV_Broad_Spectrum_Antibiotics`.
-
-Esto significa que dichas recomendaciones aparecen en pacientes con diferentes diagnósticos, por lo que tendremos que estudiar estos dos casos por separado.
-
-Para estudiar estos dos casos, comprobamos qué diagnósticos presentan los pacientes que han recibido cada una de estas recomendaciones y con qué frecuencia aparecen.
+Para estos dos casos, analizamos la frecuencia de los diagnósticos asociados a cada recomendación.
 
 ```{r}
 rec_sin_dx <- names(dx_por_tratamiento)[
@@ -3417,15 +3303,11 @@ map_dfr(rec_sin_dx, function(rec) {
   )
 ```
 
-En el caso de `REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy`, encontramos tres diagnósticos diferentes asociados a esta recomendación, lo que explica que ninguno de ellos aparezca en su cierre individualmente.
+`REC_Avoid_Anticoagulation_IVC_Filter_Endoscopy` aparece asociado a tres diagnósticos diferentes, sin que ninguno sea común a todos los pacientes.
 
-Por otro lado, para `REC_IV_Broad_Spectrum_Antibiotics` destacan principalmente `DX_Bacterial_Pneumonia` (79,99 %) y `DX_Septic_Shock` (40,02 %).
+En `REC_IV_Broad_Spectrum_Antibiotics` destacan `DX_Bacterial_Pneumonia` (79,99 %) y `DX_Septic_Shock` (40,02 %). Los demás diagnósticos podrían deberse a las comorbilidades presentes en el histórico.
 
-También encontramos pacientes con lesión renal aguda e insuficiencia cardíaca. Sin embargo, debemos tener en cuenta que estos diagnósticos pueden aparecer como consecuencia de las comorbilidades presentes en nuestro histórico.
-
-De hecho, los 111 pacientes con `DX_Decompensated_Heart_Failure` coinciden en número con los pacientes del fenotipo híbrido de shock séptico e insuficiencia cardíaca estudiado anteriormente.
-
-Para comprobarlo, estudiamos si todos los pacientes que presentan la recomendación de antibióticos tienen al menos uno de estos dos diagnósticos.
+Para comprobarlo, analizamos si todos los pacientes con esta recomendación presentan al menos uno de estos dos diagnósticos.
 
 ```{r}
 antibioticos <- mat_final[
@@ -4127,7 +4009,7 @@ Estas hipótesis se contrastarán experimentalmente utilizando los mismos pacien
 
 Nuestro problema pertenece al ámbito de la **clasificación multietiqueta** (*multi-label classification*), ya que un mismo paciente puede presentar simultáneamente varios diagnósticos y recibir diferentes recomendaciones terapéuticas.
 
-Para evaluar globalmente el rendimiento de cada recomendador utilizaremos una estrategia de agregación *micro-average*, acumulando los aciertos y errores de todos los pacientes antes de calcular las métricas [1].
+Para evaluar globalmente el rendimiento de cada recomendador utilizaremos una estrategia de agregación *micro-average*, acumulando los aciertos y errores de todos los pacientes antes de calcular las métricas \[1\].
 
 Sea $Y_i$ el conjunto de etiquetas registradas para el paciente $i$ y $\hat{Y}_i$ el conjunto de etiquetas propuestas por el recomendador. Definimos:
 
@@ -4149,7 +4031,7 @@ A partir de estas cantidades, calcularemos las siguientes métricas de forma ind
 
 **Compromiso entre precisión y cobertura**
 
-La posibilidad de abstenerse está relacionada con la clasificación selectiva (*Selective Classification*), donde se estudia el compromiso entre el riesgo de error y la cobertura del modelo [2].
+La posibilidad de abstenerse está relacionada con la clasificación selectiva (*Selective Classification*), donde se estudia el compromiso entre el riesgo de error y la cobertura del modelo \[2\].
 
 En nuestro caso, cuando el sistema se abstiene, no genera falsos positivos, pero las etiquetas que deja sin recuperar se contabilizan como falsos negativos. Por tanto, aumentar las restricciones del recomendador podría mejorar su precisión a costa de reducir su cobertura y sensibilidad.
 
@@ -4285,6 +4167,7 @@ escalados <- list(
 
 sapply(escalados, dim)
 ```
+
 **Construcción de los motores de inferencia**
 
 Para cada esquema de escalado construiremos un nuevo contexto formal y extraeremos las reglas de asociación utilizando los mismos parámetros establecidos en el apartado 1.2.
@@ -4359,6 +4242,7 @@ imap_dfr(modelos, function(modelo, nombre) {
     caption = "Modelos obtenidos para cada esquema de escalado"
   )
 ```
+
 Observamos que, al eliminar únicamente cinco atributos del escalado original, pasamos de 3.530 a 2.537 reglas de asociación, lo que supone una reducción del 28,13 %. Posteriormente comprobaremos si esta reducción se traduce en una pérdida de información relevante para el recomendador o si podemos obtener resultados similares utilizando una representación más sencilla.
 
 Antes de implementar los motores de inferencia, almacenamos los antecedentes y consecuentes de las reglas de cada modelo para evitar repetir esta operación durante la evaluación de los 1.500 pacientes.
@@ -4782,6 +4666,7 @@ resultados |>
     caption = "Rendimiento en la predicción de diagnósticos (%)"
   )
 ```
+
 Observamos que FCA obtiene la mayor precisión con ambos escalados, aunque también presenta la menor cobertura. Por el contrario, Apriori consigue proporcionar diagnósticos para todos los pacientes y recuperar todas las etiquetas registradas, a costa de introducir un mayor número de falsos positivos.
 
 El motor híbrido consigue mantener la cobertura y el recall del 100 % de Apriori, aumentando considerablemente su precisión y obteniendo el mejor F1 en ambos experimentos.
@@ -4884,11 +4769,11 @@ Por tanto, obtener una tasa de error por contraindicación del 0 % demuestra el 
 
 Una vez realizados los experimentos, podemos retomar las tres hipótesis planteadas al inicio de la investigación.
 
-- **H1. Inferencia exacta frente a probabilística.** Se cumple en los experimentos realizados. FCA obtiene la mayor precisión en todas las configuraciones, aunque también presenta la menor cobertura. Por su parte, Apriori consigue realizar propuestas para todos los pacientes, a costa de introducir un mayor número de falsos positivos.
+-   **H1. Inferencia exacta frente a probabilística.** Se cumple en los experimentos realizados. FCA obtiene la mayor precisión en todas las configuraciones, aunque también presenta la menor cobertura. Por su parte, Apriori consigue realizar propuestas para todos los pacientes, a costa de introducir un mayor número de falsos positivos.
 
-- **H2. Combinación de ambas técnicas.** Los resultados respaldan esta hipótesis, especialmente en la predicción de diagnósticos, donde el motor híbrido alcanza un F1 del 99,02 % manteniendo una cobertura del 100 %. En los tratamientos, aunque Apriori obtiene un F1 superior, el híbrido consigue una mayor precisión y evita los conflictos terapéuticos definidos durante su diseño.
+-   **H2. Combinación de ambas técnicas.** Los resultados respaldan esta hipótesis, especialmente en la predicción de diagnósticos, donde el motor híbrido alcanza un F1 del 99,02 % manteniendo una cobertura del 100 %. En los tratamientos, aunque Apriori obtiene un F1 superior, el híbrido consigue una mayor precisión y evita los conflictos terapéuticos definidos durante su diseño.
 
-- **H3. Influencia del escalado conceptual.** Se cumple parcialmente. Como esperábamos, simplificar el escalado aumenta la cobertura de FCA. Sin embargo, introducir un mayor nivel de detalle no se traduce necesariamente en una mayor precisión. De hecho, el escalado simplificado obtiene resultados similares o superiores en cinco de las seis comparaciones de F1.
+-   **H3. Influencia del escalado conceptual.** Se cumple parcialmente. Como esperábamos, simplificar el escalado aumenta la cobertura de FCA. Sin embargo, introducir un mayor nivel de detalle no se traduce necesariamente en una mayor precisión. De hecho, el escalado simplificado obtiene resultados similares o superiores en cinco de las seis comparaciones de F1.
 
 Uno de los resultados que más nos ha llamado la atención es que, eliminando únicamente cinco atributos, hemos conseguido reducir un 28,13 % el número de reglas de asociación sin observar una pérdida generalizada de rendimiento.
 
@@ -4902,11 +4787,63 @@ Además, hemos comprobado que aumentar la complejidad del escalado conceptual no
 
 **Referencias bibliográficas**
 
-[1] E. Loza Mencía y F. Janssen, "Learning rules for multi-label classification: a stacking and a separate-and-conquer approach", *Machine Learning*, 2016. [DOI](https://doi.org/10.1007/s10994-016-5552-1).
+\[1\] E. Loza Mencía y F. Janssen, "Learning rules for multi-label classification: a stacking and a separate-and-conquer approach", *Machine Learning*, 2016. [DOI](https://doi.org/10.1007/s10994-016-5552-1).
 
-[2] Y. Geifman y R. El-Yaniv, "SelectiveNet: A Deep Neural Network with an Integrated Reject Option", *Proceedings of the 36th International Conference on Machine Learning*, pp. 2151-2159, 2019. [Artículo](https://proceedings.mlr.press/v97/geifman19a.html).
+\[2\] Y. Geifman y R. El-Yaniv, "SelectiveNet: A Deep Neural Network with an Integrated Reject Option", *Proceedings of the 36th International Conference on Machine Learning*, pp. 2151-2159, 2019. [Artículo](https://proceedings.mlr.press/v97/geifman19a.html).
 
 ## 3. Aplicación interactiva Shiny y despliegue
+
+Como último paso del proyecto, hemos desarrollado una aplicación web interactiva mediante **Shiny** que permite utilizar el recomendador construido anteriormente y explorar el conocimiento extraído del histórico de pacientes.
+
+A partir de los resultados obtenidos en la cuestión de investigación, hemos optado por utilizar el **motor híbrido V2 con el escalado original**.
+
+### 3.1 Diseño y funcionamiento de la aplicación
+
+La aplicación permite seleccionar cualquiera de los 15 pacientes de triaje, modificar sus atributos o introducir un nuevo perfil manualmente. Cualquier modificación en los datos de entrada provoca la actualización automática de los resultados.
+
+Hemos organizado la interfaz en tres pestañas:
+
+| Pestaña | Funcionalidad |
+|:-----------------------------------|:-----------------------------------|
+| **Inferencia** | Diagnósticos, tratamientos, origen de las recomendaciones y alertas clínicas. |
+| **Reglas y grafo** | Exploración de las reglas activadas, sus medidas de interés y los motivos de aceptación o descarte mediante un grafo interactivo con `visNetwork`. |
+| **Histórico** | Visualización de los pacientes más similares mediante `plotly`, comparación de atributos y consulta del concepto formal asociado. |
+
+Para identificar los pacientes históricos más similares hemos incorporado el **índice de Jaccard**, calculado exclusivamente sobre los atributos observables.
+
+$$
+J(A,B)=\frac{|A\cap B|}{|A\cup B|}
+$$
+
+Esto nos permite recuperar pacientes con perfiles parecidos incluso cuando no encontramos coincidencias exactas mediante FCA.
+
+::: {.callout-tip appearance="simple"}
+### Un ejemplo interesante
+
+En `TRIAGE_07`, ninguno de los 7.500 pacientes históricos presenta simultáneamente sus 21 atributos activos. Sin embargo, encontramos 931 reglas activadas que podemos explorar interactivamente.
+
+Además, mediante Jaccard podemos consultar qué pacientes históricos se aproximan más a su perfil y qué atributos los diferencian.
+:::
+
+### 3.2 Despliegue en Posit Connect Cloud
+
+Para facilitar el mantenimiento de la aplicación, hemos separado el código en distintos archivos según su funcionalidad:
+
+-   **`app.R`** — Interfaz gráfica y programación reactiva.
+-   **`motor.R`** — Inferencia híbrida, resolución de conflictos y explicación de las decisiones.
+-   **`escalado.R`** — Transformación de las variables numéricas en atributos binarios.
+-   **`modelo.rds`** — Matriz histórica, reglas precalculadas e información de los pacientes.
+-   **`www/estilo.css`** — Diseño y personalización de la interfaz.
+
+De esta forma, evitamos tener que repetir la preparación de datos y la extracción de las 3.347 reglas de asociación cada vez que iniciamos la aplicación.
+
+Finalmente, hemos publicado la aplicación en **Posit Connect Cloud**, utilizando el repositorio de GitHub del proyecto y el archivo `manifest.json` para gestionar las dependencias necesarias.
+
+::: {.callout-note appearance="simple"}
+### Acceso a la aplicación
+
+[Acceder al simulador de triaje](https://01a2b718-e60d-f2c3-84e9-6dc7150b90ba.share.connect.posit.cloud/){.btn .btn-primary target="_blank"}
+:::
 
 ## 4. Bitácora y auditoría crítica del uso de la IA
 
@@ -5024,17 +4961,32 @@ En este apartado la IA ha generado practicamente todas las tablas, y todas las g
 
 #### 4.1.5 Histórico de la cuestión de investigación
 
-- **Prompt: Explicame cada uno de los temas en detalle, y dame ejemplos de como seria la implementacion de cada uno**
+-   **Prompt: Explicame cada uno de los temas en detalle, y dame ejemplos de como seria la implementacion de cada uno**
 
-- **Prompt: dame mas ejemplos de la opcion c, la de validacion**
+-   **Prompt: dame mas ejemplos de la opcion c, la de validacion**
 
-- **Prompt: quiero adaptar el escalado para ver como funcionaria uno mas pequeño, deberia ahcerlo sobre todas las variables?**
+-   **Prompt: quiero adaptar el escalado para ver como funcionaria uno mas pequeño, deberia ahcerlo sobre todas las variables?**
+
+- **Prompt: aqui tambien se podria dar una especie de data leakege verdad?**
+  - **Prompt: como deberia separar el conjunto de entrenamiento**
+
+#### 4.1.6 Aplicación interactiva en Shiny y despliegue
+
+- **Promtp: explicame como funciona shiny por encima, con ejemplo visuales tambien**
+
+- **Prompt: haz un primero prototipo de comos seria la pagina web, empieza con algo sencillo y vamos mejorandola leugo**
+
+- **Prompt: que informacion contiene exactamente `modelo.rds` las reglas y que mas**
+
+- **Prompt: añade graficas donde se vean las reglas y los resultados, lo quiero en un apartado dedicado a graficas, tambien otro apartado dedicado a la similitud, con una grafica donde se peuda ver la similitud y seleccionar los pacientes**
+
+- **Prompt: como subo la web a posit**
 
 ### 4.2 Auditoría de errores y limitaciones de la IA
 
 -   La IA propuso tratar los datos ausentes asignando una etiqueta del estilo `Troponina_NA = TRUE`, que indica si el valor es `NA`, pero esto generaría muchas reglas sin valor ya que es muy común tener ciertos valores como `NA`.
 
--   Al momento de obtener tablas para analizar los datos la IA muestra demsiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
+-   Al momento de obtener tablas para analizar los datos la IA muestra demasiada información redundante o poco intuitiva que solo complica la interpretación de los datos, en mi caso me he limitado a que me ayude a estilizar y mostrar los datos que yo quiero mostrar de una forma entendible.
 
 -   En la primera extracción con Apriori, la IA propuso establecer `maxlen = 4` para reducir el coste computacional. Decidí no introducir esta restricción sin comprobar previamente los resultados del algoritmo.
 
@@ -5050,13 +5002,15 @@ En este apartado la IA ha generado practicamente todas las tablas, y todas las g
 
 -   En la construcción de tablas muchas veces la IA complica demasiado las tablas, mi intención es obtener tablas cortas, y faciles de entender, pero la IA tiende a dar tablas complejas y con mucha información, al final le pido una explicación de los comandos y termino depurando manualmente las tablas.
 
+- En varias ocasiones, las modificaciones visuales propuestas por la IA complicaban innecesariamente la interfaz de la aplicación. Tras probar diferentes versiones, decidí recuperar un diseño anterior y realizar cambios más puntuales para mejorar la legibilidad y facilitar la navegación.
+
 ### 4.3 Aportación personal y dirección incremental
 
--   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de un etiquete que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar vairas etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
+-   En la preparación de los datos la IA optó por gestionar la ausencia de los datos mediante el uso de una etiqueta que esté en TRUE cuando el dato esté ausente, pero no me gustó la idea y hablando un poco más descubrí bastantes fallos que eso podría dar en el futuro, al final decidí usar varias etiquetas para discretizar los valores (por ejemplo: Bajo, Alto, Extremo), y si ninguno está a TRUE indica ausencia.
 
 -   Para la discretización de las variables la IA cometió varios errores, en esta parte decidí que variables quedaban mejor dentro de las opciones posibles (Nominal, Ordinal, Intervalos, etc). Me basé en la guía del campus virtual sobre el escalado conceptual tomé las decisiones e implementé el escalado siguiendo la teoría de clase antes de lo que decía la IA.
 
--   El código ha sido escrito la gran parte por mí, la forma de programar de la IA es bastante distinta a la vista en clase, por lo que he preferido entender bien el código.
+- La mayor parte del código la he escrito personalmente, siguiendo la metodología y el estilo de programación vistos en clase, ya que las soluciones propuestas por la IA eran bastante diferentes. En cambio, en los apartados del sistema de recomendación y de la aplicación web, el código ha sido generado principalmente por la IA. Aquí me he limitado a entender y depurar el código.
 
 -   La IA proponía restringir mucho desde el principio la búsqueda de reglas con Apriori, pero preferí observar primero cómo se comportaba el algoritmo y detectar sus limitaciones antes de aplicar filtros adicionales. Aunque este enfoque alargó bastante el proceso, permitió obtener resultados mucho mejor justificados y más significativos.
 
@@ -5072,9 +5026,9 @@ En este apartado la IA ha generado practicamente todas las tablas, y todas las g
 
 -   Decidí eliminar algunas tablas propuestas por la IA durante el análisis de los subretículos, ya que repetían información que podía interpretarse directamente en las gráficas. Preferí centrarme en recuperar las características clínicas de cada fenotipo mediante los operadores de Galois.
 
--   Para el recomendador inicialmente se planteó utilizar únicamente reglas de asociación para construir la primera versión del recomendador. Sin embargo, propuse comenzar utilizando exclusivamente FCA, con la intención de estudiar hasta qué punto podíamos realizar recomendaciones mediante inferencia exacta y comprobar posteriormente qué mejoras aportaba la incorporación de las reglas de asociación.
-
 -   La idea inicial del recomendador la planteé por mi cuenta y posteriormente la fui perfeccionando con ayuda de la IA. Mi propuesta consistía en utilizar primero FCA para realizar inferencias exactas y aprovechar después el carácter probabilístico de las reglas de asociación para tratar aquellos casos con información incompleta o ruido en los datos. A partir de ahí, hemos ido construyendo el recomendador de forma incremental, analizando los resultados de cada experimento e introduciendo mejoras a medida que detectábamos errores y limitaciones.
 
-- En la cuestión de investigación la elegí yo, y también seleccioné el nuevo escalado que se iba a probar en esta sección.
+- Elegí personalmente la cuestión de investigación y diseñé el escalado alternativo para estudiar cómo afectaba la simplificación de los atributos al rendimiento de los distintos motores de recomendación.
+
+- Sin duda, el desarrollo de la aplicación web ha sido la parte del proyecto en la que más me he apoyado en la IA. La totalidad del código ha sido generada por ella, mientras que mi trabajo ha consistido en comprender su funcionamiento, realizar modificaciones puntuales y orientar el desarrollo de la aplicación. He ido probando distintas versiones, decidiendo cómo organizar los apartados, qué gráficas incorporar, qué resultados merecía la pena mostrar y cómo presentarlos de la forma más clara e intuitiva posible.
 
